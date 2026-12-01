@@ -1,33 +1,24 @@
+import importlib.util
 import os
 from pathlib import Path
-import shutil
-import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
-class PortableTests(unittest.TestCase):
-    def test_single_file_bootstrap_and_move(self):
-        source = Path(__file__).resolve().parents[1] / 'a4a'
-        with tempfile.TemporaryDirectory() as d:
-            root = Path(d)
-            launcher = root / 'a4a'
-            shutil.copy2(source, launcher)
-            env = dict(os.environ, XDG_CONFIG_HOME=str(root / 'config'))
-            result = subprocess.run([str(launcher), '--help'], env=env, capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            config = root / 'config/apptainer4agents'
+CLI = Path(__file__).resolve().parents[1] / 'src/a4a/cli.py'
+
+
+class Assets(unittest.TestCase):
+    def test_copies_defaults_once(self):
+        spec = importlib.util.spec_from_file_location('cli', CLI)
+        cli = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cli)
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, {'XDG_CONFIG_HOME': d}):
+            launcher = cli.assets()
+            config = Path(d) / 'apptainer4agents'
+            self.assertTrue(launcher.is_file())
             self.assertTrue((config / 'config.sh').is_file())
-            self.assertEqual(len(list((config / 'bundles').glob('*/pi-wrapper/guard.py'))), 1)
-            state = root / 'state'
-            runtime = state / 'runtime/bin'
-            runtime.mkdir(parents=True)
-            stub = runtime / 'apptainer'
-            stub.write_text('#!/bin/sh\ntest -f container.def && test -f pi-wrapper/guard.py\n')
-            stub.chmod(0o755)
-            result = subprocess.run([str(launcher), '--state', str(state), 'build'], env=env, capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            (config / 'config.sh').write_text('# user settings\n')
-            launcher.rename(root / 'moved')
-            result = subprocess.run([str(root / 'moved'), '--help'], env=env, capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual((config / 'config.sh').read_text(), '# user settings\n')
+            self.assertTrue((config / 'pi-wrapper/guard.py').is_file())
+            (config / 'config.sh').write_text('# mine\n')
+            cli.assets()
+            self.assertEqual((config / 'config.sh').read_text(), '# mine\n')

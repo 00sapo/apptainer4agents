@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
 // Exercise the real extension against a tiny in-memory filesystem.
-let source = readFileSync(new URL('../pi-wrapper/request.ts', import.meta.url), 'utf8');
+let source = readFileSync(new URL('../src/a4a/assets/pi-wrapper/request.ts', import.meta.url), 'utf8');
 source = source.replace(/^import .*;\n/gm, '').replace('export default function', 'function extension')
   .replace(/: any/g, '').replace(/params: \{[^}]+\}/g, 'params')
   .replaceAll('_id: string', '_id').replaceAll('_signal: unknown', '_signal')

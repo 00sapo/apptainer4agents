@@ -9,13 +9,13 @@ import unittest
 class HostIntegration(unittest.TestCase):
     def test_run_targets_pi_and_advertises_host_state(self):
         root = Path(__file__).resolve().parents[1]
-        text = (root / 'scripts/launcher.sh').read_text()
+        text = (root / 'src/a4a/assets/launcher.sh').read_text()
         self.assertIn('set -- pi "$@"', text)
         self.assertIn('A4A_PI_STATE', text)
         self.assertNotIn('"$HERDR" "$@"', text)
 
     def test_bridge_forwards_only_to_launching_pane(self):
-        spec = importlib.util.spec_from_file_location('bridge', Path(__file__).resolve().parents[1] / 'pi-wrapper/herdr_bridge.py')
+        spec = importlib.util.spec_from_file_location('bridge', Path(__file__).resolve().parents[1] / 'src/a4a/assets/pi-wrapper/herdr_bridge.py')
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         with tempfile.TemporaryDirectory() as d:
@@ -44,7 +44,7 @@ class HostIntegration(unittest.TestCase):
                 upstream.close()
 
     def test_bridge_denies_host_execution(self):
-        spec = importlib.util.spec_from_file_location('bridge', Path(__file__).resolve().parents[1] / 'pi-wrapper/herdr_bridge.py')
+        spec = importlib.util.spec_from_file_location('bridge', Path(__file__).resolve().parents[1] / 'src/a4a/assets/pi-wrapper/herdr_bridge.py')
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         with tempfile.TemporaryDirectory() as d:

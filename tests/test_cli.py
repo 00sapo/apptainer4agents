@@ -7,14 +7,19 @@ import subprocess
 import tempfile
 import unittest
 
-CLI = Path(__file__).resolve().parents[1] / 'a4a'
+LAUNCHER = Path(__file__).resolve().parents[1] / 'src/a4a/assets/launcher.sh'
+ASSETS = LAUNCHER.parent
 
 
 class CLIArgs(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.env_patch = patch.dict(os.environ, {'XDG_CONFIG_HOME': str(Path(self.tmp.name) / 'config')})
+        self.config = Path(self.tmp.name) / 'config'
+        (self.config / 'pi-wrapper').mkdir(parents=True)
+        for name in ('config.sh', 'container.def', 'bootstrap.sh'):
+            (self.config / name).write_bytes((ASSETS / name).read_bytes())
+        self.env_patch = patch.dict(os.environ, {'XDG_CONFIG_HOME': str(Path(self.tmp.name) / 'config'), 'A4A_ASSETS': str(ASSETS), 'A4A_CONFIG': str(self.config)})
         self.env_patch.start()
         self.addCleanup(self.env_patch.stop)
         self.base = Path(self.tmp.name)
@@ -29,7 +34,7 @@ class CLIArgs(unittest.TestCase):
         stub.chmod(0o755)
 
     def run_cli(self, *args):
-        return subprocess.run([str(CLI), '--state', str(self.state),
+        return subprocess.run(['bash', str(LAUNCHER), '--state', str(self.state),
                                '--project', str(self.project), '--gui', 'none', *args],
                               capture_output=True, text=True)
 
@@ -39,18 +44,18 @@ class CLIArgs(unittest.TestCase):
         return json.loads(result.stdout)
 
     def test_recipe_uses_bubblewrap_not_deltabox(self):
-        recipe = (CLI.parent / 'container.def').read_text()
+        recipe = (ASSETS / 'container.def').read_text()
         self.assertIn('From: node:24-trixie', recipe)
         self.assertIn(' bubblewrap ', recipe)
         self.assertNotIn('deltabox', recipe)
         self.assertNotIn('fuse3', recipe)
 
     def test_fish_preinstalled(self):
-        recipe = (CLI.parent / 'container.def').read_text()
+        recipe = (ASSETS / 'container.def').read_text()
         self.assertTrue(' fish ' in recipe or 'apt install -y fish' in recipe)
 
     def test_fd_preinstalled(self):
-        recipe = (CLI.parent / 'container.def').read_text()
+        recipe = (ASSETS / 'container.def').read_text()
         self.assertIn(' fd-find ', recipe)
         self.assertIn('ln -s /usr/bin/fdfind /usr/local/bin/fd', recipe)
         self.assertIn('    fd --version', recipe)

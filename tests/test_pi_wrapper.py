@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-SPEC = importlib.util.spec_from_file_location('guard', Path(__file__).resolve().parents[1] / 'pi-wrapper/guard.py')
+SPEC = importlib.util.spec_from_file_location('guard', Path(__file__).resolve().parents[1] / 'src/a4a/assets/pi-wrapper/guard.py')
 
 class GuardTests(unittest.TestCase):
     @classmethod

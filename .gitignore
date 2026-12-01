@@ -21,3 +21,6 @@ rootfs/
 .env
 .env.*
 !.env.example
+dist/
+build/
+*.egg-info/

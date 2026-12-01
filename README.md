@@ -53,11 +53,10 @@ Install herdr and Ovis **on the host**, using their own installation guides.
 Keep their pi integrations in your usual `~/.pi/agent` configuration; the wrapper
 reuses installed extensions read-only. It does not install or configure Ovis.
 
-Distribute just the executable `a4a`: a self-extracting ZIP. Put it anywhere and
-run `a4a --help` once. It creates `~/.config/apptainer4agents/config.sh`
-(or under `XDG_CONFIG_HOME`) without replacing existing settings.
-Edit that file for GPU, display and storage defaults, then run `a4a build`.
-The executable can be moved independently; existing container state is not moved.
+Install with `pipx install apptainer4agents`. The first `a4a` run creates
+`~/.config/apptainer4agents/config.sh` (or under `XDG_CONFIG_HOME`) without
+replacing existing settings. Edit that file for GPU, display and storage
+defaults, then run `a4a build`. Existing container state is not moved on upgrade.
 The build downloads local Apptainer if missing and installs pi, omp and Bubblewrap.
 It does not install herdr or herdr-app in new containers.
 
@@ -105,12 +104,8 @@ host home. There is no overlay or undo for writes already made to the host.
 
 ## Internals
 
-`scripts/package.py` builds the single-file `a4a` from the repository sources.
-Its Bash header uses Python's standard ZIP library to extract versioned assets
-under `~/.config/apptainer4agents/bundles`. New bundles leave user settings intact.
-No separate `unzip` package is needed.
-
-`scripts/launcher.sh` launches Apptainer; `pi-wrapper/guard.py` launches Bubblewrap and handles
+`src/a4a/assets/launcher.sh` launches Apptainer and
+`src/a4a/assets/pi-wrapper/guard.py` launches Bubblewrap and handles
 restarts. The home is mounted at both its original path and `/home/agent`.
 The working directory keeps its host path; `/workspace` is an additional alias.
 
@@ -128,8 +123,8 @@ to be verified. Existing old sessions are not migrated to the new host state.
 Checks:
 
 ```sh
-python3 scripts/package.py
-bash -n scripts/launcher.sh bootstrap.sh config.sh
+scripts/sync-assets.py  # after editing assets outside the package
+bash -n src/a4a/assets/launcher.sh src/a4a/assets/bootstrap.sh src/a4a/assets/config.sh
 python3 -m unittest discover -s tests -v
 node tests/test_request.mjs
 ```
@@ -139,5 +134,18 @@ node tests/test_request.mjs
 [Ovis](https://github.com/devswha/ovis) ·
 [Bubblewrap](https://github.com/containers/bubblewrap)
 
-Author: apptainer4agents project · Date: 2026-12-01 · Version: 0.5
+Author: apptainer4agents project · Date: 2026-12-01 · Version: 0.6
 Status: prototype · Readers: Linux users · Reading time: 3 minutes
+
+## Release
+
+```sh
+scripts/sync-assets.py        # copy edited assets into the package
+scripts/release.py patch      # or minor / major
+```
+
+The release script requires a clean working tree, asks for confirmation, runs
+all tests, builds the wheel, uploads to PyPI, then commits, tags, pushes, and
+creates the GitHub release. Upload happens before tagging, so a failed upload
+leaves no tag blocking a retry. It needs build, twine and gh configured with
+PyPI and GitHub credentials.
