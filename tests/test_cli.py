@@ -42,6 +42,11 @@ class CLIArgs(unittest.TestCase):
         self.assertNotIn('deltabox', recipe)
         self.assertNotIn('fuse3', recipe)
 
+    def test_fish_preinstalled(self):
+        recipe = (CLI.parent / 'container.def').read_text()
+        self.assertIn(' fish ', recipe)
+        self.assertIn('    fish --version', recipe)
+
     def test_fd_preinstalled(self):
         recipe = (CLI.parent / 'container.def').read_text()
         self.assertIn(' fd-find ', recipe)
