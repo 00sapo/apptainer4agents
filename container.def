@@ -9,10 +9,9 @@ From: node:24-trixie
 
 %post
     apt-get update
-    apt-get install -y --no-install-recommends bubblewrap git ripgrep fd-find fish ca-certificates curl unzip python3 xauth libvulkan1 mesa-vulkan-drivers libxkbcommon0 libwayland-client0 libwayland-cursor0 libwayland-egl1 libx11-6 libxcursor1 libxi6 libxrandr2 libegl1 libgl1
+    apt-get install -y --no-install-recommends bubblewrap git ripgrep fd-find ca-certificates curl unzip python3 xauth libvulkan1 mesa-vulkan-drivers libxkbcommon0 libwayland-client0 libwayland-cursor0 libwayland-egl1 libx11-6 libxcursor1 libxi6 libxrandr2 libegl1 libgl1
     ln -s /usr/bin/fdfind /usr/local/bin/fd
     fd --version
-    fish --version
     rm -rf /var/lib/apt/lists/*
     npm install -g @earendil-works/pi-coding-agent @oh-my-pi/pi-coding-agent bun
     mv /usr/local/bin/pi /usr/local/bin/pi-real
@@ -45,7 +44,7 @@ From: node:24-trixie
     chmod 1777 /home/agent
 
     # anything else you like, e.g.
-    # apt install -y fish
+    apt install -y fish
 
 %environment
     export PATH=/usr/local/bin:$PATH
