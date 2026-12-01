@@ -118,14 +118,17 @@ if you may need them later.
 Apptainer mounts your host home at `/home/agent`. Herdr and ordinary shells can
 write to it. The `pi` command adds a separate Bubblewrap sandbox: files are
 read-only except for temporary files, private pi state, and directories you approve.
-Each wrapper launch copies pi's settings, credentials, and trust files into its
-private session directory; installed extensions and other resources stay read-only.
+The first wrapper launch for a project copies pi's settings, credentials, and trust files into its
+private project state; installed extensions and other resources stay read-only.
 Settings changed there do not update your host pi settings. Session directories
 remain under `/var/tmp/a4a-pi-sessions` in the container and may contain credentials.
 
 When pi needs to write, it calls `request_write_access` with a directory and a
-non-empty reason. Pi exits, the wrapper asks you to type `yes`, then pi restarts
-with the saved conversation. Herdr stays running. Grants end when the wrapper exits.
+non-empty reason. At the end of the turn, the wrapper stops pi, asks you to type `yes`, then restarts it
+with the saved conversation. Herdr stays running. Pi receives sandbox instructions automatically. Grants end when the wrapper exits.
+Resume the last conversation with `pi -c`, or choose one with `pi --session ID`.
+Sessions and private settings persist per project; grants do not.
+
 Approved writes change your real files immediately; there is no undo layer.
 
 DeltaBox is no longer installed or managed by this project. If your shared pi
@@ -186,9 +189,10 @@ python3 -m unittest discover -s tests -v
 node tests/test_request.mjs
 ```
 
-The unit tests use mocked commands and extension APIs. Real Bubblewrap execution
-was blocked by this development environment's mount restrictions. The approval,
-restart, and isolation flow still needs end-to-end testing on your host.
+Tests cover the extension, argument handling, and supervisor restart. Live tests
+through `./a4a` also verified pi startup, read-only writes, approval/denial,
+automatic restart, and `pi -c` conversation recovery. GPU/display integration and
+full interactive TUI behavior are not covered by those checks.
 
 [Apptainer](https://apptainer.org/docs/user/latest/) ·
 [herdr](https://github.com/herdrdev/herdr) ·
