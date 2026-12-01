@@ -1,7 +1,7 @@
 import { Type } from "typebox";
 import { writeFileSync, renameSync } from "node:fs";
 
-const instructions = `You are running inside a Bubblewrap sandbox. The home, project (including /workspace), and system are read-only. Temporary files and private pi state are writable. Before modifying real files, call request_write_access with an existing directory and a specific non-empty reason. The outside supervisor asks the user and restarts only pi; do not ask the user to stop pi. Finish the current turn after requesting access. After restart check the approval result and retry; never assume access was granted. Writes to approved directories affect real files immediately. Call revoke_write_access to return a directory to read-only; overlapping grants are also removed.`;
+const instructions = `You are running inside a Bubblewrap sandbox. The home, project (including /workspace), and system are read-only. Temporary files and private pi state are writable. Before modifying real files, call request_write_access with an existing directory and a specific non-empty reason. Pi shows a TUI/RPC confirmation and the outside supervisor restarts only pi; do not ask the user to stop pi. Finish the current turn after requesting access. After restart check the approval result and retry; never assume access was granted. Writes to approved directories affect real files immediately. Call revoke_write_access to return a directory to read-only; overlapping grants are also removed.`;
 
 export default function (pi: any) {
   let pending: any;
@@ -40,8 +40,15 @@ export default function (pi: any) {
       if (!ctx.sessionManager.getSessionFile()) {
         return { isError: true, content: [{ type: "text", text: "Write requests require a saved session. Restart pi without --no-session." }], details: {} };
       }
-      pending = { directory: params.directory, reason: params.reason.trim() };
-      return { content: [{ type: "text", text: "Request queued. End this turn now. The supervisor will stop pi, ask the user, and resume the conversation automatically." }], details: {} };
+      if (!ctx.hasUI) {
+        return { isError: true, content: [{ type: "text", text: "Approval requires an interactive TUI or RPC client with UI support. No access was granted." }], details: {} };
+      }
+      const approved = await ctx.ui.confirm("Allow directory writes?", `${params.directory}\n\nReason: ${params.reason.trim()}\n\nWrites affect real files. Access lasts until pi exits or revokes it.`);
+      if (!approved) {
+        return { isError: true, content: [{ type: "text", text: "The user denied write access. Do not retry without new user direction." }], details: {} };
+      }
+      pending = { directory: params.directory, reason: params.reason.trim(), approved: true };
+      return { content: [{ type: "text", text: "Request queued. End this turn now. The user approved. The supervisor will stop pi and resume the conversation automatically." }], details: {} };
     },
   });
 }

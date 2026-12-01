@@ -87,6 +87,7 @@ fi
 HOST_HOME=$(cd -- "$HOME" && pwd -P)
 # Mount targets must exist when using --writable.
 mkdir -p "$STATE/tmp/.X11-unix" "$STATE/var-tmp"
+chmod 1777 "$STATE/tmp" "$STATE/var-tmp"
 touch "$STATE/tmp/a4a-wayland" "$STATE/tmp/a4a-xauthority"
 args=(exec --cleanenv --contain --no-mount hostfs,cwd --home "$HOST_HOME:/home/agent"
     --bind "$STATE/tmp:/tmp" --bind "$STATE/var-tmp:/var/tmp"

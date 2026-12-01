@@ -124,8 +124,14 @@ Settings changed there do not update your host pi settings. Session directories
 remain under `/var/tmp/a4a-pi-sessions` in the container and may contain credentials.
 
 When pi needs to write, it calls `request_write_access` with a directory and a
-non-empty reason. At the end of the turn, the wrapper stops pi, asks you to type `yes`, then restarts it
-with the saved conversation. Herdr stays running. Pi receives sandbox instructions automatically. Grants end when the wrapper exits.
+non-empty reason. Pi shows a confirmation dialog through its TUI or RPC client.
+After approval, the wrapper restarts pi with the saved conversation. Herdr stays
+running. Call `revoke_write_access` to remove access and overlapping grants.
+Revocation restarts pi; it does not undo existing changes.
+Grants also end when the wrapper exits. Pi receives sandbox instructions automatically.
+GUI clients must implement pi's RPC confirmation messages; Ovis compatibility has
+not been verified. This is a cooperative approval UI, not an independent security
+boundary: sandboxed code can forge its request file.
 Resume the last conversation with `pi -c`, or choose one with `pi --session ID`.
 Sessions and private settings persist per project; grants do not.
 

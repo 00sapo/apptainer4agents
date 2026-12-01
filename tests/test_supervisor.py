@@ -46,7 +46,7 @@ class SupervisorTests(unittest.TestCase):
                     calls.append(args)
                     if len(calls) == 1:
                         request.write_text(json.dumps({'directory': str(directory),
-                            'reason': 'Run tests', 'session': '/run/a4a-pi/sessions/saved.jsonl'}))
+                            'reason': 'Run tests', 'approved': allowed, 'session': '/run/a4a-pi/sessions/saved.jsonl'}))
                     return 0
                 original_open = open
                 class Terminal(io.StringIO):

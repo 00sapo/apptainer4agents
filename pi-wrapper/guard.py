@@ -193,15 +193,8 @@ def main(state=None):
             grants = revoke(grants, path)
             options += ['--append-system-prompt', f'Write access revoked for {str(path)!r} and overlapping grants.']
             continue
-        # Pi and all sandbox descendants have exited. Approval is outside the sandbox.
-        try:
-            with open('/dev/tty', 'r') as reader, open('/dev/tty', 'w') as writer:
-                writer.write(f'\nReason (agent-provided): {reason!r}\nAllow real writes to {str(path)!r} until pi exits? Type yes: ')
-                writer.flush()
-                answer = reader.readline()
-        except OSError:
-            answer = ''
-        if approved(answer):
+        # The extension obtained TUI/RPC confirmation before publishing the request.
+        if data.get('approved') is True:
             grants.append(path)
             options += ['--append-system-prompt', f'User approved writes to {str(path)!r}. Other paths remain read-only.']
             print('Granted. Restarting pi with the saved conversation.', file=sys.stderr)
