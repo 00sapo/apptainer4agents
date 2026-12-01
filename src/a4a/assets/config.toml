@@ -1,0 +1,24 @@
+# a4a settings. Plain data: nothing here is executed.
+# Every key is optional; the defaults shown below apply when a key is absent.
+
+# Run with fakeroot. Equivalent to --no-root when false.
+root = true
+
+# Writable container system filesystem. Home and project stay writable either way.
+writable = true
+
+# GPU passthrough: "none", "nvidia", or "amd".
+# A build records its own choice; this value applies before the first build.
+gpu = "nvidia"
+
+# Display sharing: "auto", "none", "x11", "wayland", or "both".
+# "auto" and "both" skip the displays this shell cannot reach.
+gui = "auto"
+
+# Persistent environment location. Default:
+# state = "~/.local/share/apptainer4agents"
+# state = "/path/to/disk/agents"
+
+# Extra Apptainer arguments, placed before the image.
+extra = []
+# extra = ["--bind", "/data:/data"]
