@@ -29,7 +29,7 @@ class GuardTests(unittest.TestCase):
         for flag in ['--unshare-pid', '--unshare-user', '--cap-drop', '--new-session']:
             self.assertIn(flag, args)
         self.assertNotIn('/workspace', args)
-        self.assertIn('--session', args)
+        self.assertIn('--session-dir', args)
 
     def test_private_agent_state(self):
         with tempfile.TemporaryDirectory() as d:

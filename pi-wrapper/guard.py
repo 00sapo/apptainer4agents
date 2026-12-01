@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
 """Run pi read-only; restart after explicit terminal approval of directory grants."""
+import fcntl
+import hashlib
+import termios
+import time
 import json
 import os
 from pathlib import Path
@@ -58,32 +62,114 @@ def command(real, options, control, grants):
             '--unsetenv', 'DISPLAY']
     for path in grants:
         args += ['--bind', str(path), str(path)]
-    return args + ['--', real, *options, '--session', '/run/a4a-pi/session.jsonl',
-                   '-e', '/opt/a4a/pi-wrapper/request.ts']
+    return args + ['--', real, '--session-dir', '/run/a4a-pi/sessions',
+                   '-e', '/opt/a4a/pi-wrapper/request.ts', *options]
 
 
-def main():
+def normalize_options(options):
+    # Pi prints these sandbox paths in its resume hint. Keep storage private.
+    result = []
+    i = 0
+    while i < len(options):
+        arg = options[i]
+        if arg == '--':
+            result.extend(options[i:])
+            break
+        key = arg.split('=')[0]
+        if key in ('--agent-dir', '--session-dir'):
+            value = arg.split('=', 1)[1] if '=' in arg else options[i + 1]
+            expected = '/run/a4a-pi/agent' if key == '--agent-dir' else '/run/a4a-pi'
+            if value not in (expected, expected + '/sessions'):
+                raise ValueError(f'{key} must use private wrapper storage: {expected}')
+            i += 1 if '=' in arg else 2
+            continue
+        result.append(arg)
+        i += 1
+    return result
+
+
+def resume_options(options, session):
+    result = []
+    i = 0
+    while i < len(options):
+        arg = options[i]
+        if arg == '--':
+            break  # Do not replay an initial prompt after restarting.
+        key = arg.split('=')[0]
+        if key in ('--session', '--session-id', '--fork'):
+            i += 1 if '=' in arg else 2
+        elif arg in ('--continue', '-c', '--resume', '-r', '--no-session'):
+            i += 1
+        else:
+            result.append(arg)
+            i += 1
+    return result + ['--session', session]
+
+
+def run_child(args, request):
+    """Stop from outside the sandbox, even if pi never exits voluntarily."""
+    terminal = None
+    try:
+        terminal = open('/dev/tty', 'rb')
+        attrs = termios.tcgetattr(terminal)
+    except (OSError, termios.error):
+        if terminal:
+            terminal.close()
+        terminal = None
+    child = subprocess.Popen(args)
+    try:
+        while child.poll() is None:
+            if request.is_file():
+                child.terminate()
+                try:
+                    child.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.wait()
+                break
+            time.sleep(0.05)
+        return child.wait()
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait()
+        if terminal:
+            termios.tcsetattr(terminal, termios.TCSANOW, attrs)
+            terminal.close()
+
+
+def main(state=None):
     if not shutil.which('bwrap'):
         sys.exit('pi: Bubblewrap is required; refusing unrestricted launch')
-    # Lifecycle/storage options are owned by this wrapper.
-    forbidden = ('--session', '--session-dir', '--session-id', '--no-session',
-                 '--continue', '--resume', '--fork', '--mode')
-    if any(a.split('=')[0] in forbidden or a in ('-c', '-r', '-p', '--print') for a in sys.argv[1:]):
-        sys.exit('pi: wrapper manages session/resume; interactive mode only')
+    try:
+        options = normalize_options(sys.argv[1:])
+    except (ValueError, IndexError) as exc:
+        sys.exit(f'pi: {exc}')
     roots = [Path.home().resolve(), Path.cwd().resolve()]
     grants = []
     # Keep session logs after exit for recovery, never in the writable host home.
-    state = Path('/var/tmp/a4a-pi-sessions')
+    state = Path(state or '/var/tmp/a4a-pi-sessions')
     state.mkdir(mode=0o700, exist_ok=True)
-    control = Path(tempfile.mkdtemp(prefix='session-', dir=state))
+    key = hashlib.sha256(str(Path.cwd().resolve()).encode()).hexdigest()[:20]
+    control = state / key
+    control.mkdir(mode=0o700, exist_ok=True)
+    lock = open(control / 'supervisor.lock', 'w')
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        lock.close()
+        sys.exit('pi: another wrapper is running for this project')
+    (control / 'sessions').mkdir(exist_ok=True)
+    (control / 'request.json').unlink(missing_ok=True)
     seed_agent(Path(os.environ.get('PI_CODING_AGENT_DIR', str(Path.home() / '.pi/agent'))),
                control / 'agent')
     print(f'pi session files: {control}', file=sys.stderr)
     while True:
-        result = subprocess.run(command('/usr/local/bin/pi-real', sys.argv[1:], control, grants))
+        result = run_child(command('/usr/local/bin/pi-real', options, control, grants), control / 'request.json')
         request = control / 'request.json'
         if not request.is_file():
-            return result.returncode
+            lock.close()
+            return result
         try:
             data = json.loads(request.read_text()[:8192])
             reason = reason_from(data)
@@ -93,18 +179,25 @@ def main():
             request.unlink(missing_ok=True)
             continue
         request.unlink()
+        session = data.get('session')
+        if not isinstance(session, str) or not session.startswith('/run/a4a-pi/sessions/') or not session.endswith('.jsonl') or '..' in Path(session).parts:
+            lock.close()
+            sys.exit('pi: cannot safely resume: invalid session path in request')
+        options = resume_options(options, session)
         # Pi and all sandbox descendants have exited. Approval is outside the sandbox.
         try:
-            with open('/dev/tty', 'r+') as tty:
-                tty.write(f'\nReason (agent-provided): {reason!r}\nAllow real writes to {str(path)!r} until pi exits? Type yes: ')
-                tty.flush()
-                answer = tty.readline()
+            with open('/dev/tty', 'r') as reader, open('/dev/tty', 'w') as writer:
+                writer.write(f'\nReason (agent-provided): {reason!r}\nAllow real writes to {str(path)!r} until pi exits? Type yes: ')
+                writer.flush()
+                answer = reader.readline()
         except OSError:
             answer = ''
         if approved(answer):
             grants.append(path)
+            options += ['--append-system-prompt', f'User approved writes to {str(path)!r}. Other paths remain read-only.']
             print('Granted. Restarting pi with the saved conversation.', file=sys.stderr)
         else:
+            options += ['--append-system-prompt', f'User DENIED write access to {str(path)!r}. Do not retry the same request without new user direction.']
             print('Denied. Restarting pi read-only.', file=sys.stderr)
 
 
