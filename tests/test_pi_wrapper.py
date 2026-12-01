@@ -57,6 +57,11 @@ class GuardTests(unittest.TestCase):
         i = args.index('/home/agent/project')
         self.assertEqual(args[i-1:i+2], ['--bind', '/home/agent/project', '/home/agent/project'])
 
+    def test_revoke_parent_and_child_grants(self):
+        grants = [Path('/home/agent'), Path('/home/agent/project'), Path('/workspace')]
+        kept = self.g.revoke(grants, Path('/home/agent/project'))
+        self.assertEqual(kept, [Path('/workspace')])
+
     def test_reason_required(self):
         for reason in [None, '', '  \n', 42]:
             with self.assertRaises(ValueError):

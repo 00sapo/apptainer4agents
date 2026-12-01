@@ -13,6 +13,11 @@ import sys
 import tempfile
 
 
+def revoke(grants, path):
+    # Remove ancestors too: a parent grant would otherwise bypass revocation.
+    return [g for g in grants if g != path and g not in path.parents and path not in g.parents]
+
+
 def approved(answer):
     return answer.strip().lower() == 'yes'
 
@@ -184,6 +189,10 @@ def main(state=None):
             lock.close()
             sys.exit('pi: cannot safely resume: invalid session path in request')
         options = resume_options(options, session)
+        if data.get('action') == 'revoke':
+            grants = revoke(grants, path)
+            options += ['--append-system-prompt', f'Write access revoked for {str(path)!r} and overlapping grants.']
+            continue
         # Pi and all sandbox descendants have exited. Approval is outside the sandbox.
         try:
             with open('/dev/tty', 'r') as reader, open('/dev/tty', 'w') as writer:

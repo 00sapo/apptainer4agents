@@ -1,7 +1,7 @@
 import { Type } from "typebox";
 import { writeFileSync, renameSync } from "node:fs";
 
-const instructions = `You are running inside a Bubblewrap sandbox. The home, project (including /workspace), and system are read-only. Temporary files and private pi state are writable. Before modifying real files, call request_write_access with an existing directory and a specific non-empty reason. The outside supervisor asks the user and restarts only pi; do not ask the user to stop pi. Finish the current turn after requesting access. After restart check the approval result and retry; never assume access was granted. Writes to approved directories affect real files immediately.`;
+const instructions = `You are running inside a Bubblewrap sandbox. The home, project (including /workspace), and system are read-only. Temporary files and private pi state are writable. Before modifying real files, call request_write_access with an existing directory and a specific non-empty reason. The outside supervisor asks the user and restarts only pi; do not ask the user to stop pi. Finish the current turn after requesting access. After restart check the approval result and retry; never assume access was granted. Writes to approved directories affect real files immediately. Call revoke_write_access to return a directory to read-only; overlapping grants are also removed.`;
 
 export default function (pi: any) {
   let pending: any;
@@ -14,6 +14,19 @@ export default function (pi: any) {
     writeFileSync("/run/a4a-pi/request.tmp", JSON.stringify({ ...pending, session: ctx.sessionManager.getSessionFile() }));
     renameSync("/run/a4a-pi/request.tmp", "/run/a4a-pi/request.json");
     pending = undefined;
+  });
+  pi.registerTool({
+    name: "revoke_write_access",
+    label: "Revoke write access",
+    description: "Return an existing directory to read-only. Removes overlapping grants and restarts pi after this turn. Does not undo previous writes.",
+    parameters: Type.Object({ directory: Type.String(), reason: Type.String({ minLength: 1 }) }),
+    async execute(_id: string, params: { directory: string; reason: string }, _signal: unknown, _update: unknown, ctx: any) {
+      if (typeof params.reason !== "string" || !params.reason.trim() || !ctx.sessionManager.getSessionFile()) {
+        return { isError: true, content: [{ type: "text", text: "A non-empty reason and saved session are required for revocation." }], details: {} };
+      }
+      pending = { directory: params.directory, reason: params.reason.trim(), action: "revoke" };
+      return { content: [{ type: "text", text: "Revocation queued. End this turn so the supervisor can restart pi read-only." }], details: {} };
+    },
   });
   pi.registerTool({
     name: "request_write_access",
