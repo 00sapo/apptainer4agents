@@ -2,7 +2,17 @@
 set -euo pipefail
 # A4A_ASSETS is prepared by the single-file bootstrap.
 BASE=$A4A_ASSETS
-source "$A4A_CONFIG/config.sh"
+# Settings arrive as validated values from the CLI (config.toml). Running this
+# file directly falls back to the same defaults.
+ROOT=${A4A_ROOT:-yes}
+WRITABLE=${A4A_WRITABLE:-yes}
+GPU=${A4A_GPU:-nvidia}
+GUI=${A4A_GUI:-auto}
+STATE=${A4A_STATE:-${XDG_DATA_HOME:-$HOME/.local/share}/apptainer4agents}
+EXTRA=()
+if [[ -n ${A4A_EXTRA:-} ]]; then
+    mapfile -t EXTRA <<< "$A4A_EXTRA"
+fi
 die() { printf 'a4a: %s\n' "$*" >&2; exit 1; }
 usage() {
     cat <<'HELP'
@@ -23,6 +33,7 @@ Options (before the command):
   --read-only        Read-only system filesystem; home/project stay writable
   --writable         Writable system filesystem (default)
   --help             Show this help
+  --version          Show the a4a version
 
 Examples:
   a4a build

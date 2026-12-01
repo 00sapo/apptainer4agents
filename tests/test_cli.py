@@ -1,45 +1,66 @@
 """Check argv with a fake runtime: no downloads or host changes."""
 import json
 import os
+import re
 from unittest.mock import patch
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
-LAUNCHER = Path(__file__).resolve().parents[1] / 'src/a4a/assets/launcher.sh'
-ASSETS = LAUNCHER.parent
+ROOT = Path(__file__).resolve().parents[1]
+ASSETS = ROOT / 'src/a4a/assets'
+CONSOLE = 'import sys; from a4a.cli import main; sys.exit(main())'
 
 
 class CLIArgs(unittest.TestCase):
+    """Run the real CLI so config.toml parsing and the launcher are both covered."""
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.config = Path(self.tmp.name) / 'config'
-        (self.config / 'pi-wrapper').mkdir(parents=True)
-        for name in ('config.sh', 'container.def', 'bootstrap.sh'):
-            (self.config / name).write_bytes((ASSETS / name).read_bytes())
-        self.env_patch = patch.dict(os.environ, {'XDG_CONFIG_HOME': str(Path(self.tmp.name) / 'config'), 'A4A_ASSETS': str(ASSETS), 'A4A_CONFIG': str(self.config)})
-        self.env_patch.start()
-        self.addCleanup(self.env_patch.stop)
         self.base = Path(self.tmp.name)
+        self.config_home = self.base / 'config'
         self.state = self.base / 'state con spazi'
         self.project = self.base / 'project con spazi'
         self.project.mkdir()
-        (self.state / 'rootfs').mkdir(parents=True)
-        bin_dir = self.state / 'runtime/bin'
-        bin_dir.mkdir(parents=True)
+        self.make_state(self.state)
+
+    def make_state(self, state):
+        """Fake runtime plus sandbox, so no download or build happens."""
+        (state / 'rootfs').mkdir(parents=True, exist_ok=True)
+        bin_dir = state / 'runtime/bin'
+        bin_dir.mkdir(parents=True, exist_ok=True)
         stub = bin_dir / 'apptainer'
         stub.write_text('#!/usr/bin/env python3\nimport sys,json\nprint(json.dumps(sys.argv[1:]))\n')
         stub.chmod(0o755)
 
-    def run_cli(self, *args):
-        return subprocess.run(['bash', str(LAUNCHER), '--state', str(self.state),
-                               '--project', str(self.project), '--gui', 'none', *args],
-                              capture_output=True, text=True)
+    def run_cli(self, *args, env=None, settings=None, state=True):
+        self.write_settings(settings)
+        overrides = dict(os.environ)
+        overrides.update({'XDG_CONFIG_HOME': str(self.config_home),
+                          'PYTHONPATH': str(ROOT / 'src')})
+        for name, value in (env or {}).items():
+            if value is None:
+                overrides.pop(name, None)
+            else:
+                overrides[name] = value
+        lead = ['--state', str(self.state)] if state else []
+        return subprocess.run([sys.executable, '-c', CONSOLE, *lead, '--project',
+                               str(self.project), '--gui', 'none', *args],
+                              capture_output=True, text=True, env=overrides)
 
-    def argv(self, *args):
-        result = self.run_cli(*args)
+    def write_settings(self, settings):
+        """Write config.toml; None means no file, so defaults apply."""
+        if settings is None:
+            return
+        target = self.config_home / 'apptainer4agents'
+        target.mkdir(parents=True, exist_ok=True)
+        (target / 'config.toml').write_text(settings)
+
+    def argv(self, *args, **kwargs):
+        result = self.run_cli(*args, **kwargs)
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
 
@@ -67,8 +88,8 @@ class CLIArgs(unittest.TestCase):
         self.assertEqual(args[-2:], ['pi', '--help'])
         self.assertFalse((self.state / 'home/.pi/agent/deltabox.json').exists())
 
-    def test_saved_desktop_and_gpu(self):
-        (self.state / 'build-defaults').write_text('herdr-app\nnvidia\n')
+    def test_saved_gpu(self):
+        (self.state / 'build-defaults').write_text('pi\nnvidia\n')
         args = self.argv('run')
         self.assertEqual(args[-1], 'pi')
         self.assertIn('--nv', args)
@@ -129,8 +150,7 @@ class CLIArgs(unittest.TestCase):
         home = self.base / 'host home'
         home.mkdir()
         (home / '.pi').mkdir()
-        with patch.dict(os.environ, {'HOME': str(home)}):
-            args = self.argv('--no-root', 'run')
+        args = self.argv('--no-root', 'run', env={'HOME': str(home)})
         self.assertIn(str(home) + ':/home/agent', args)
         self.assertNotIn('--fakeroot', args)
         self.assertTrue((home / '.pi').is_dir())
@@ -144,8 +164,8 @@ class CLIArgs(unittest.TestCase):
     def test_xauthority(self):
         auth = self.base / 'xauth'
         auth.write_text('cookie')
-        with patch.dict(os.environ, {'DISPLAY': ':1', 'XAUTHORITY': str(auth)}):
-            args = self.argv('--gui', 'x11', 'shell')
+        args = self.argv('--gui', 'x11', 'shell',
+                         env={'DISPLAY': ':1', 'XAUTHORITY': str(auth)})
         self.assertIn(str(auth) + ':/tmp/a4a-xauthority:ro', args)
         self.assertIn('XAUTHORITY=/tmp/a4a-xauthority', args)
         self.assertTrue((self.state / 'tmp/a4a-xauthority').is_file())
@@ -154,31 +174,87 @@ class CLIArgs(unittest.TestCase):
         result = self.run_cli('--project', str(self.base), 'run')
         self.assertNotEqual(result.returncode, 0)
 
+    def test_version_comes_from_package_metadata(self):
+        overrides = dict(os.environ, XDG_CONFIG_HOME=str(self.config_home),
+                         PYTHONPATH=str(ROOT / 'src'))
+        result = subprocess.run([sys.executable, '-c', CONSOLE, '--version'],
+                                capture_output=True, text=True, env=overrides)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # pyproject.toml is the only place a release bumps the number.
+        declared = re.search(r'^version = "([^"]+)"', (ROOT / 'pyproject.toml').read_text(), re.M)[1]
+        self.assertEqual(result.stdout.strip(), f'a4a {declared}')
+
     def test_shipped_config_uses_auto(self):
-        shipped = (ASSETS / 'config.sh').read_text()
-        self.assertIn('\nGUI=auto ', shipped)
-        self.assertNotIn('\nGUI=both\n', shipped)
+        shipped = (ASSETS / 'config.toml').read_text()
+        self.assertIn('\ngui = "auto"', shipped)
+        self.assertNotIn('gui = "both"', shipped)
+
+    def test_toml_settings_reach_launcher(self):
+        args = self.argv('run', settings='gpu = "amd"\nwritable = false\n')
+        self.assertIn('--rocm', args)
+        self.assertNotIn('--writable', args)
+
+    def test_toml_state_is_used(self):
+        other = self.base / 'other state'
+        self.make_state(other)
+        args = self.argv('run', settings=f'state = {json.dumps(str(other))}\n', state=False)
+        self.assertIn(str(other / 'rootfs'), args)
+        self.assertIn(str(other / 'pi'), ' '.join(args))
+
+    def test_toml_extra_arguments(self):
+        args = self.argv('run', settings='extra = ["--bind", "/data:/data"]\n')
+        index = args.index('--bind')
+        self.assertIn('/data:/data', args)
+        self.assertEqual(args[-1], 'pi')
+        self.assertLess(index, args.index(str(self.state / 'rootfs')))
+
+    def test_toml_rejects_bad_values(self):
+        for text in ('gpu = "bad"\n', 'gui = 1\n', 'root = "yes"\n',
+                     'extra = "--bind"\n', 'nonsense = true\n', 'gpu = \n'):
+            result = self.run_cli('run', settings=text)
+            self.assertNotEqual(result.returncode, 0, text)
+            self.assertIn('a4a:', result.stderr, text)
+
+    def test_config_installed_once(self):
+        self.argv('run')
+        target = self.config_home / 'apptainer4agents'
+        self.assertTrue((target / 'config.toml').is_file())
+        self.assertTrue((target / 'launcher.sh').is_file())
+        (target / 'config.toml').write_text('gui = "none"\n')
+        self.argv('run')
+        self.assertEqual((target / 'config.toml').read_text(), 'gui = "none"\n')
+        self.assertEqual((target / 'config.toml').stat().st_mode & 0o777, 0o600)
+
+    def test_legacy_config_sh_is_migrated(self):
+        target = self.config_home / 'apptainer4agents'
+        target.mkdir(parents=True)
+        (target / 'config.sh').write_text('ROOT=no\nGUI=wayland\nGPU=amd\nSTATE=/tmp/elsewhere\n')
+        result = self.run_cli('run')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        migrated = (target / 'config.toml').read_text()
+        self.assertIn('root = false', migrated)
+        self.assertIn('gpu = "amd"', migrated)
+        self.assertIn('gui = "wayland"', migrated)
+        self.assertNotIn('$', migrated)
+        self.assertIn('config.sh is no longer read', result.stderr)
 
     def test_both_mode_survives_no_display(self):
-        for name in ('DISPLAY', 'WAYLAND_DISPLAY'):
-            os.environ.pop(name, None)
-        args = self.argv('--gui', 'both', 'shell')
+        args = self.argv('--gui', 'both', 'shell',
+                         env={'DISPLAY': None, 'WAYLAND_DISPLAY': None})
         self.assertFalse(any(a.startswith('DISPLAY=') for a in args))
         self.assertFalse(any(a.startswith('WAYLAND_DISPLAY=') for a in args))
         self.assertEqual(args[-1], 'bash')
 
     def test_both_mode_keeps_available_backend(self):
-        os.environ.pop('WAYLAND_DISPLAY', None)
-        with patch.dict(os.environ, {'DISPLAY': ':1'}):
-            args = self.argv('--gui', 'both', 'shell')
+        args = self.argv('--gui', 'both', 'shell',
+                         env={'DISPLAY': ':1', 'WAYLAND_DISPLAY': None})
         self.assertIn('DISPLAY=:1', args)
         self.assertIn('/tmp/.X11-unix:/tmp/.X11-unix', args)
         self.assertFalse(any(a.startswith('WAYLAND_DISPLAY=') for a in args))
 
     def test_x11_mode_still_requires_display(self):
-        os.environ.pop('DISPLAY', None)
-        os.environ.pop('WAYLAND_DISPLAY', None)
-        result = self.run_cli('--gui', 'x11', 'shell')
+        result = self.run_cli('--gui', 'x11', 'shell',
+                              env={'DISPLAY': None, 'WAYLAND_DISPLAY': None})
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('DISPLAY is not set', result.stderr)
 
