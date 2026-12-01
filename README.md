@@ -81,10 +81,13 @@ Install herdr and Ovis **on the host**, using their own installation guides.
 Keep their pi integrations in your usual `~/.pi/agent` configuration; the wrapper
 reuses installed extensions read-only. It does not install or configure Ovis.
 
-Install with `pipx install apptainer4agents`. The first `a4a` run creates
-`~/.config/apptainer4agents/config.sh` (or under `XDG_CONFIG_HOME`) without
-replacing existing settings. Edit that file for GPU, display and storage
-defaults, then run `a4a build`. Existing container state is not moved on upgrade.
+Install with `pipx install apptainer4agents` (Python 3.11 or newer). The first
+`a4a` run creates `~/.config/apptainer4agents/config.toml` (or under
+`XDG_CONFIG_HOME`) without replacing existing settings. Edit that file for GPU,
+display and storage defaults, then run `a4a build`. It holds plain values, never
+commands. A leftover `config.sh` from older versions is copied into
+`config.toml` once and is no longer read. Existing container state is not moved
+on upgrade.
 The build downloads local Apptainer if missing and installs pi, omp and Bubblewrap.
 It does not install herdr or herdr-app in new containers.
 
@@ -115,10 +118,16 @@ Approval is cooperative: it is not tamper-proof against hostile pi extensions.
 | `--gui auto\|none\|x11\|wayland\|both` | Choose display sharing. `auto` shares what the shell can reach; `both` shares X11 and Wayland, skipping whichever is missing. `x11` and `wayland` are strict and stop when their display is absent. |
 | `--read-only` / `--writable` | Container system mode; writable by default. |
 | `--help` | Command help. |
+| `--version` | Print the installed a4a version. |
 
 Options precede the command; pi arguments follow `--`.
 Host NVIDIA/AMD drivers are required for GPU access. A GPU selected during build
 is reused by plain `./a4a run`; the build does not install host drivers.
+
+The same values live in `config.toml` as `root`, `writable`, `gpu`, `gui`,
+`state`, and `extra` (extra Apptainer arguments). Command-line flags win.
+Unknown keys and invalid values stop the launch with the file path in the
+message, so a typo cannot silently change mounts.
 
 To discard container system changes, stop all container processes first:
 
@@ -132,7 +141,8 @@ host home. There is no overlay or undo for writes already made to the host.
 
 ## Internals
 
-`src/a4a/assets/launcher.sh` launches Apptainer and
+`src/a4a/cli.py` validates `config.toml` and passes the values to
+`src/a4a/assets/launcher.sh`, which launches Apptainer.
 `src/a4a/assets/pi-wrapper/guard.py` launches Bubblewrap and handles
 restarts. The home is mounted at both its original path and `/home/agent`.
 The working directory keeps its host path; `/workspace` is an additional alias.
@@ -152,7 +162,7 @@ Checks:
 
 ```sh
 scripts/sync-assets.py  # after editing assets outside the package
-bash -n src/a4a/assets/launcher.sh src/a4a/assets/bootstrap.sh src/a4a/assets/config.sh
+bash -n src/a4a/assets/launcher.sh src/a4a/assets/bootstrap.sh
 python3 -m unittest discover -s tests -v
 node tests/test_request.mjs
 ```
