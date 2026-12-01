@@ -165,6 +165,8 @@ node tests/test_request.mjs
 Author: apptainer4agents project · Date: 2026-12-01 · Version: 0.6
 Status: prototype · Readers: Linux users · Reading time: 3 minutes
 
+License: GNU General Public License v3.0 or later. See [LICENSE](LICENSE).
+
 ## Release
 
 ```sh
