@@ -1,5 +1,5 @@
 Bootstrap: docker
-From: node:24-bookworm
+From: node:24-trixie
 
 %arguments
     HERDR=herdr

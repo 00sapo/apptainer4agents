@@ -35,6 +35,10 @@ class CLIArgs(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
 
+    def test_base_supports_deltabox_glibc(self):
+        recipe = (CLI.parent / 'container.def').read_text()
+        self.assertIn('From: node:24-trixie', recipe)
+
     def test_run_default(self):
         args = self.argv('run', '--', '--help')
         self.assertIn('--writable', args)
@@ -91,10 +95,21 @@ class CLIArgs(unittest.TestCase):
 
     def test_home_mount(self):
         args = self.argv('shell')
-        self.assertIn(str(self.state / 'home') + ':/home/agent', args)
+        self.assertIn(os.path.realpath(os.environ['HOME']) + ':/home/agent', args)
+        self.assertFalse((self.state / 'home').exists())
         self.assertNotIn('HOME=/home/agent', args)
         disabled = args[args.index('--no-mount') + 1].split(',')
         self.assertNotIn('home', disabled)
+
+    def test_host_home_without_fakeroot(self):
+        home = self.base / 'host home'
+        home.mkdir()
+        (home / '.pi').mkdir()
+        with patch.dict(os.environ, {'HOME': str(home)}):
+            args = self.argv('--no-root', 'run')
+        self.assertIn(str(home) + ':/home/agent', args)
+        self.assertNotIn('--fakeroot', args)
+        self.assertTrue((home / '.pi').is_dir())
 
     def test_xauthority(self):
         auth = self.base / 'xauth'

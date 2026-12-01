@@ -19,7 +19,7 @@ packages and settings between sessions. No sudo needed to build or run.
 
 - Choose **herdr** (terminal) or **herdr-app** (desktop).
 - Pi, omp, and DeltaBox Lite included. No pi-deltabox extension installed.
-- Writable system and persistent home. Fakeroot enabled by default.
+- Writable system and your host home mounted at `/home/agent`. Fakeroot enabled by default.
 - Optional NVIDIA/AMD GPU access and X11/Wayland display sharing.
 
 ## User guide
@@ -109,29 +109,19 @@ rm -rf -- ~/.local/share/apptainer4agents/rootfs
 ./a4a run
 ```
 
-To also delete saved settings and credentials, remove the home before restarting:
-
-```sh
-rm -rf -- ~/.local/share/apptainer4agents/home
-```
-
 These paths assume the default location. If you use `--state` or XDG_DATA_HOME,
-use that location instead. Deleted files cannot be reloaded; keep a backup if
-you may need them later.
+use that location instead. Deleted system files cannot be reloaded; keep a backup
+if you may need them later.
 
-#### Try a project change and discard it
+#### Home files and DeltaBox
 
-From the container shell:
+Your whole host home is mounted at `/home/agent`, including your pi settings.
+**Changes there affect your real files. Do not delete the home to reset the container.**
 
-```sh
-cd /workspace
-deltabox run --abort -- touch trial.txt    # Discard this command's changes
-# Or keep them:
-deltabox run --commit -- touch keep.txt
-```
-
-DeltaBox only tracks commands you run through it. It does not automatically
-undo changes made by pi, omp, or herdr.
+Pi manages DeltaBox through your own pi setup. `a4a` does not start DeltaBox
+sessions or install `pi-deltabox`. Review, accept, or discard changes from pi.
+Only operations routed through that integration are covered; herdr, other tools,
+and shell commands can still write directly to your home.
 
 #### Options
 
@@ -160,6 +150,17 @@ Options go before the command. For example:
 If GPU access was enabled during build, plain `./a4a run` keeps it enabled.
 To change interfaces, select the other one in `config.sh` and rebuild the system.
 
+### DeltaBox compatibility
+
+The container uses Debian Trixie (glibc 2.41) to support DeltaBox native modules
+that require glibc 2.39. If you built the older Bookworm image, rebuild the system
+using the steps above. Rebuilding keeps your host home and pi settings.
+
+A warning about `pi-deltabox` declaring `typebox` in dependencies is an extension
+packaging issue, not a glibc error. Update the extension through pi's package
+manager; if it persists, its maintainer needs to declare host-provided `typebox`
+as a peer dependency with range `*`. `a4a` does not modify your installed extensions.
+
 ## Internals
 
 `a4a` is a Bash script. `config.sh` holds defaults; `container.def` defines the
@@ -168,11 +169,11 @@ container; `bootstrap.sh` installs local Apptainer when needed.
 By default, `~/.local/share/apptainer4agents` contains:
 
 - `rootfs`: the writable container system — **not an overlay**.
-- `home`: persistent settings and credentials, mounted at `/home/agent`.
 - `runtime`: local Apptainer, if downloaded by the build.
 - `tmp`, `var-tmp`: temporary files; `build-defaults`: interface and GPU choices.
 
-Your project appears at `/workspace`. Your host home is not shared automatically.
+Your project appears at `/workspace`. Your host home is shared at `/home/agent`.
+Any old `STATE/home` from previous versions is left untouched but is no longer used.
 Pi and the selected herdr interface are available with or without fakeroot.
 
 **This is not a virtual machine:** programs can change shared files, and display
@@ -185,7 +186,7 @@ bash -n a4a bootstrap.sh config.sh
 python3 -m unittest discover -s tests -v
 ```
 
-The 14 command-generation tests pass. Local Apptainer installation was tested;
+The 16 automated checks pass. Local Apptainer installation was tested;
 the container build was blocked by missing host account mappings. Full startup,
 GPU, and display support still need testing.
 

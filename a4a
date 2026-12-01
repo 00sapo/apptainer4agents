@@ -83,11 +83,12 @@ if [[ -f $STATE/build-defaults ]]; then
     case $BUILD_GPU in none|nvidia|amd) ;; *) die 'invalid saved GPU choice';; esac
     [[ $GPU_OVERRIDE == yes ]] || GPU=$BUILD_GPU
 fi
-mkdir -p -- "$STATE/home"
+[[ -n ${HOME:-} && -d $HOME ]] || die 'HOME must point to your host home directory'
+HOST_HOME=$(cd -- "$HOME" && pwd -P)
 # Mount targets must exist when using --writable.
 mkdir -p "$STATE/tmp/.X11-unix" "$STATE/var-tmp"
 touch "$STATE/tmp/a4a-wayland" "$STATE/tmp/a4a-xauthority"
-args=(exec --cleanenv --contain --no-mount hostfs,cwd --home "$STATE/home:/home/agent"
+args=(exec --cleanenv --contain --no-mount hostfs,cwd --home "$HOST_HOME:/home/agent"
     --bind "$STATE/tmp:/tmp" --bind "$STATE/var-tmp:/var/tmp")
 [[ $WRITABLE == no ]] || args+=(--writable)
 [[ $ROOT == no ]] || args+=(--fakeroot)
