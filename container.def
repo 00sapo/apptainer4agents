@@ -1,0 +1,40 @@
+Bootstrap: docker
+From: node:24-bookworm
+
+%arguments
+    HERDR=herdr
+
+%post
+    apt-get update
+    apt-get install -y --no-install-recommends git ripgrep ca-certificates curl unzip python3 xauth libfuse3-3 libvulkan1 mesa-vulkan-drivers libxkbcommon0 libwayland-client0 libwayland-cursor0 libwayland-egl1 libx11-6 libxcursor1 libxi6 libxrandr2 libegl1 libgl1
+    rm -rf /var/lib/apt/lists/*
+    npm install -g @earendil-works/pi-coding-agent @oh-my-pi/pi-coding-agent deltabox-lite bun
+    # Install in /opt, not /root: accessible with either identity.
+    export HOME=/opt/herdr
+    export XDG_DATA_HOME=/opt/herdr/.local/share
+    mkdir -p "$HOME"
+    case "{{ HERDR }}" in
+        herdr)
+            curl -fsSL https://herdr.dev/install.sh -o /tmp/install-herdr.sh
+            HERDR_INSTALL_DIR=/usr/local/bin sh /tmp/install-herdr.sh
+            test -x /usr/local/bin/herdr
+            ;;
+        herdr-app)
+            curl -fsSL https://releases.herdr.dev/app/install.sh -o /tmp/install-herdr-app.sh
+            sh /tmp/install-herdr-app.sh
+            ln -s /opt/herdr/.local/bin/herdr-app /usr/local/bin/herdr-app
+            ln -s /opt/herdr/.local/bin/herdr-core /usr/local/bin/herdr-core
+            test -x /usr/local/bin/herdr-app
+            test -x /usr/local/bin/herdr-core
+            ;;
+        *) echo 'Invalid herdr choice' >&2; exit 1;;
+    esac
+    command -v pi
+    command -v omp
+    command -v deltabox
+    mkdir -p /workspace /home/agent /opt/a4a /tmp/.X11-unix
+    touch /tmp/a4a-wayland
+    chmod 1777 /home/agent
+
+%environment
+    export PATH=/usr/local/bin:$PATH

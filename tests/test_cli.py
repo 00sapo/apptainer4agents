@@ -1,0 +1,114 @@
+"""Check argv with a fake runtime: no downloads or host changes."""
+import json
+import os
+from unittest.mock import patch
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+CLI = Path(__file__).resolve().parents[1] / 'a4a'
+
+
+class CLIArgs(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.base = Path(self.tmp.name)
+        self.state = self.base / 'state con spazi'
+        self.project = self.base / 'project con spazi'
+        self.project.mkdir()
+        (self.state / 'rootfs').mkdir(parents=True)
+        bin_dir = self.state / 'runtime/bin'
+        bin_dir.mkdir(parents=True)
+        stub = bin_dir / 'apptainer'
+        stub.write_text('#!/usr/bin/env python3\nimport sys,json\nprint(json.dumps(sys.argv[1:]))\n')
+        stub.chmod(0o755)
+
+    def run_cli(self, *args):
+        return subprocess.run([str(CLI), '--state', str(self.state),
+                               '--project', str(self.project), '--gui', 'none', *args],
+                              capture_output=True, text=True)
+
+    def argv(self, *args):
+        result = self.run_cli(*args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def test_run_default(self):
+        args = self.argv('run', '--', '--help')
+        self.assertIn('--writable', args)
+        self.assertIn('--fakeroot', args)
+        self.assertEqual(args[-2:], ['herdr', '--help'])
+        self.assertFalse((self.state / 'home/.pi/agent/deltabox.json').exists())
+
+    def test_saved_desktop_and_gpu(self):
+        (self.state / 'build-defaults').write_text('herdr-app\nnvidia\n')
+        args = self.argv('run')
+        self.assertEqual(args[-1], 'herdr-app')
+        self.assertIn('--nv', args)
+        self.assertNotIn('--nv', self.argv('--gpu', 'none', 'run'))
+
+    def test_build_saves_choices(self):
+        (self.state / 'rootfs').rmdir()
+        args = self.argv('--gpu', 'amd', 'build')
+        self.assertIn('HERDR=herdr', args)
+        self.assertEqual((self.state / 'build-defaults').read_text(), 'herdr\namd\n')
+
+    def test_no_root(self):
+        args = self.argv('--no-root', 'shell', '--', '-c', 'pi --version')
+        self.assertNotIn('--fakeroot', args)
+        self.assertEqual(args[-3:], ['bash', '-c', 'pi --version'])
+
+    def test_readonly_gpu(self):
+        args = self.argv('--read-only', '--gpu', 'amd', 'run')
+        self.assertNotIn('--writable', args)
+        self.assertIn('--rocm', args)
+        self.assertEqual(args[-1], 'herdr')
+
+    def test_removed_interfaces(self):
+        for args in [('--agent', 'pi'), ('root',)]:
+            self.assertNotEqual(self.run_cli(*args).returncode, 0)
+
+    def test_shell(self):
+        self.assertEqual(self.argv('shell')[-1], 'bash')
+
+    def test_no_overwrite(self):
+        self.assertNotEqual(self.run_cli('build').returncode, 0)
+
+    def test_bad_options(self):
+        for args in [('--agent', 'claude'), ('--gpu', 'bad'), ('--state',), ('unknown',)]:
+            self.assertNotEqual(self.run_cli(*args).returncode, 0)
+
+    def test_no_host_root_project(self):
+        self.assertNotEqual(self.run_cli('--project', '/', 'run').returncode, 0)
+
+    def test_mount_targets(self):
+        self.argv('run')
+        self.assertTrue((self.state / 'tmp/a4a-xauthority').is_file())
+        self.assertTrue((self.state / 'tmp/a4a-wayland').is_file())
+        self.assertTrue((self.state / 'tmp/.X11-unix').is_dir())
+
+    def test_home_mount(self):
+        args = self.argv('shell')
+        self.assertIn(str(self.state / 'home') + ':/home/agent', args)
+        self.assertNotIn('HOME=/home/agent', args)
+        disabled = args[args.index('--no-mount') + 1].split(',')
+        self.assertNotIn('home', disabled)
+
+    def test_xauthority(self):
+        auth = self.base / 'xauth'
+        auth.write_text('cookie')
+        with patch.dict(os.environ, {'DISPLAY': ':1', 'XAUTHORITY': str(auth)}):
+            args = self.argv('--gui', 'x11', 'shell')
+        self.assertIn(str(auth) + ':/tmp/a4a-xauthority:ro', args)
+        self.assertIn('XAUTHORITY=/tmp/a4a-xauthority', args)
+        self.assertTrue((self.state / 'tmp/a4a-xauthority').is_file())
+
+    def test_state_inside_project(self):
+        result = self.run_cli('--project', str(self.base), 'run')
+        self.assertNotEqual(result.returncode, 0)
+
+
+if __name__ == '__main__':
+    unittest.main()

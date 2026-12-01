@@ -1,0 +1,23 @@
+# Local planning and verification logs
+.planning/
+
+# Python caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local container state and images
+.apptainer/
+apptainer4agents/
+rootfs/
+*.sif
+*.img
+
+# DeltaBox session state
+.deltabox/
+.deltabox-home/
+
+# Local secrets
+.env
+.env.*
+!.env.example
