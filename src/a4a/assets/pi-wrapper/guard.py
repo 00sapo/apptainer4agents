@@ -266,10 +266,8 @@ def main(state=None):
         if data.get('approved') is True:
             grants.append(path)
             notice = f'Write access was granted to {str(path)!r}. Other paths remain read-only.'
-            print('Granted. Restarting pi with the saved conversation.', file=sys.stderr)
         else:
             notice = f'Write access was DENIED for {str(path)!r}. Do not retry without new user direction.'
-            print('Denied. Restarting pi read-only.', file=sys.stderr)
         (control / 'notice.txt').write_text(notice)
 
 
