@@ -154,6 +154,34 @@ class CLIArgs(unittest.TestCase):
         result = self.run_cli('--project', str(self.base), 'run')
         self.assertNotEqual(result.returncode, 0)
 
+    def test_shipped_config_uses_auto(self):
+        shipped = (ASSETS / 'config.sh').read_text()
+        self.assertIn('\nGUI=auto ', shipped)
+        self.assertNotIn('\nGUI=both\n', shipped)
+
+    def test_both_mode_survives_no_display(self):
+        for name in ('DISPLAY', 'WAYLAND_DISPLAY'):
+            os.environ.pop(name, None)
+        args = self.argv('--gui', 'both', 'shell')
+        self.assertFalse(any(a.startswith('DISPLAY=') for a in args))
+        self.assertFalse(any(a.startswith('WAYLAND_DISPLAY=') for a in args))
+        self.assertEqual(args[-1], 'bash')
+
+    def test_both_mode_keeps_available_backend(self):
+        os.environ.pop('WAYLAND_DISPLAY', None)
+        with patch.dict(os.environ, {'DISPLAY': ':1'}):
+            args = self.argv('--gui', 'both', 'shell')
+        self.assertIn('DISPLAY=:1', args)
+        self.assertIn('/tmp/.X11-unix:/tmp/.X11-unix', args)
+        self.assertFalse(any(a.startswith('WAYLAND_DISPLAY=') for a in args))
+
+    def test_x11_mode_still_requires_display(self):
+        os.environ.pop('DISPLAY', None)
+        os.environ.pop('WAYLAND_DISPLAY', None)
+        result = self.run_cli('--gui', 'x11', 'shell')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('DISPLAY is not set', result.stderr)
+
 
 if __name__ == '__main__':
     unittest.main()

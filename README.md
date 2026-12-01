@@ -112,7 +112,7 @@ Approval is cooperative: it is not tamper-proof against hostile pi extensions.
 | `--project DIR` | Choose the project; default: current directory. |
 | `--no-root` | Disable fakeroot. |
 | `--gpu none\|nvidia\|amd` | Override the GPU choice saved at build time. |
-| `--gui auto\|none\|x11\|wayland\|both` | Choose display sharing. |
+| `--gui auto\|none\|x11\|wayland\|both` | Choose display sharing. `auto` shares what the shell can reach; `both` shares X11 and Wayland, skipping whichever is missing. `x11` and `wayland` are strict and stop when their display is absent. |
 | `--read-only` / `--writable` | Container system mode; writable by default. |
 | `--help` | Command help. |
 

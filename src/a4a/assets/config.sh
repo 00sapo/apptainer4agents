@@ -6,11 +6,11 @@ STATE=${XDG_DATA_HOME:-$HOME/.local/share}/apptainer4agents
 # GPU=none
 GPU=nvidia
 # GPU=amd
-# GUI=auto
+GUI=auto                     # share whatever display this shell can reach
 # GUI=none
 # GUI=x11
 # GUI=wayland
-GUI=both
+# GUI=both                   # x11 and wayland, skipping the absent one
 WRITABLE=yes
 # WRITABLE=no
 # Extra Apptainer arguments, before the image:

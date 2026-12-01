@@ -19,6 +19,7 @@ Options (before the command):
   --project DIR      Project directory (default: current directory)
   --gpu MODE         none | nvidia | amd (default: saved build choice)
   --gui MODE         auto | none | x11 | wayland | both (default: auto)
+                     auto and both skip displays this shell cannot reach
   --read-only        Read-only system filesystem; home/project stay writable
   --writable         Writable system filesystem (default)
   --help             Show this help
@@ -109,13 +110,25 @@ for name in HERDR_ENV HERDR_PANE_ID HERDR_TAB_ID HERDR_WORKSPACE_ID HERDR_SOCKET
     [[ -z ${!name:-} ]] || args+=(--env "$name=${!name}")
 done
 case $GPU in nvidia) args+=(--nv);; amd) args+=(--rocm);; esac
-if [[ $GUI == auto ]]; then
-    GUI=none
-    [[ -z ${DISPLAY:-} ]] || GUI=x11
-    [[ -z ${WAYLAND_DISPLAY:-} ]] || GUI=wayland
-    [[ -z ${DISPLAY:-} || -z ${WAYLAND_DISPLAY:-} ]] || GUI=both
-fi
-if [[ $GUI == x11 || $GUI == both ]]; then
+# Resolve display sharing into two independent requests. "auto" takes what this
+# shell can reach; "both" wants every backend but skips the absent ones.
+share_x11=no
+share_wayland=no
+case $GUI in
+    auto)
+        [[ -z ${DISPLAY:-} ]] || share_x11=yes
+        [[ -z ${WAYLAND_DISPLAY:-} ]] || share_wayland=yes;;
+    both)
+        share_x11=yes
+        share_wayland=yes
+        [[ -n ${DISPLAY:-} ]] || share_x11=no
+        [[ -n ${WAYLAND_DISPLAY:-} ]] || share_wayland=no
+        [[ $share_x11$share_wayland != nono ]] ||
+            printf 'a4a: no display found; running without GUI sharing\n' >&2;;
+    x11) share_x11=yes;;
+    wayland) share_wayland=yes;;
+esac
+if [[ $share_x11 == yes ]]; then
     [[ -n ${DISPLAY:-} ]] || die 'DISPLAY is not set'
     [[ -d /tmp/.X11-unix ]] || die 'X11 socket directory not found'
     args+=(--bind /tmp/.X11-unix:/tmp/.X11-unix --env "DISPLAY=$DISPLAY")
@@ -124,7 +137,7 @@ if [[ $GUI == x11 || $GUI == both ]]; then
         args+=(--bind "$auth:/tmp/a4a-xauthority:ro" --env XAUTHORITY=/tmp/a4a-xauthority)
     fi
 fi
-if [[ $GUI == wayland || $GUI == both ]]; then
+if [[ $share_wayland == yes ]]; then
     [[ -n ${XDG_RUNTIME_DIR:-} && -n ${WAYLAND_DISPLAY:-} ]] || die 'Wayland environment is not set'
     socket=$WAYLAND_DISPLAY
     [[ $socket == /* ]] || socket=$XDG_RUNTIME_DIR/$socket
