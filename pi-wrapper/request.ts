@@ -1,23 +1,34 @@
 import { Type } from "typebox";
-import { writeFileSync } from "node:fs";
+import { writeFileSync, renameSync } from "node:fs";
+
+const instructions = `You are running inside a Bubblewrap sandbox. The home, project (including /workspace), and system are read-only. Temporary files and private pi state are writable. Before modifying real files, call request_write_access with an existing directory and a specific non-empty reason. The outside supervisor asks the user and restarts only pi; do not ask the user to stop pi. Finish the current turn after requesting access. After restart check the approval result and retry; never assume access was granted. Writes to approved directories affect real files immediately.`;
 
 export default function (pi: any) {
+  let pending: any;
+  pi.on("before_agent_start", async (event: any) => ({
+    systemPrompt: event.systemPrompt + "\n\n" + instructions,
+  }));
+  // Publish only after the tool result and assistant turn have been saved.
+  pi.on("agent_end", async (_event: any, ctx: any) => {
+    if (!pending) return;
+    writeFileSync("/run/a4a-pi/request.tmp", JSON.stringify({ ...pending, session: ctx.sessionManager.getSessionFile() }));
+    renameSync("/run/a4a-pi/request.tmp", "/run/a4a-pi/request.json");
+    pending = undefined;
+  });
   pi.registerTool({
     name: "request_write_access",
     label: "Request write access",
-    description: "Ask the user to allow writes to an existing directory. A specific, non-empty reason is required. Pi exits after this turn and restarts with the saved conversation. Never assume approval: retry the operation after restart. Grants last until the wrapper exits.",
-    parameters: Type.Object({ directory: Type.String(), reason: Type.String({ minLength: 1, description: "Explain why writes to this directory are needed" }) }),
+    description: "Request permission to write an existing directory. Supply a specific non-empty reason. The supervisor stops and restarts pi automatically after this turn; do not ask the user to quit. End this turn after calling.",
+    parameters: Type.Object({ directory: Type.String(), reason: Type.String({ minLength: 1 }) }),
     async execute(_id: string, params: { directory: string; reason: string }, _signal: unknown, _update: unknown, ctx: any) {
       if (typeof params.reason !== "string" || !params.reason.trim()) {
-        return {
-          isError: true,
-          content: [{ type: "text", text: "Write access was not requested: reason must be a non-empty explanation of why this directory needs write access. Retry request_write_access with directory and a specific reason. No permissions changed; pi will not restart." }],
-          details: {},
-        };
+        return { isError: true, content: [{ type: "text", text: "A non-empty reason is required. Retry request_write_access with the directory and an explanation of the required writes. No permission request was made." }], details: {} };
       }
-      writeFileSync("/run/a4a-pi/request.json", JSON.stringify({ directory: params.directory, reason: params.reason.trim() }));
-      ctx.shutdown();
-      return { content: [{ type: "text", text: "Access requested. Stop work now; the supervisor will ask the user after pi exits. After restart, check access before continuing." }], details: {} };
+      if (!ctx.sessionManager.getSessionFile()) {
+        return { isError: true, content: [{ type: "text", text: "Write requests require a saved session. Restart pi without --no-session." }], details: {} };
+      }
+      pending = { directory: params.directory, reason: params.reason.trim() };
+      return { content: [{ type: "text", text: "Request queued. End this turn now. The supervisor will stop pi, ask the user, and resume the conversation automatically." }], details: {} };
     },
   });
 }
