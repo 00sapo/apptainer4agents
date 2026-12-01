@@ -1,14 +1,20 @@
 Bootstrap: docker
 From: node:24-trixie
 
+%files
+    pi-wrapper /opt/a4a/pi-wrapper
+
 %arguments
     HERDR=herdr
 
 %post
     apt-get update
-    apt-get install -y --no-install-recommends git ripgrep ca-certificates curl unzip python3 xauth libfuse3-3 libvulkan1 mesa-vulkan-drivers libxkbcommon0 libwayland-client0 libwayland-cursor0 libwayland-egl1 libx11-6 libxcursor1 libxi6 libxrandr2 libegl1 libgl1
+    apt-get install -y --no-install-recommends bubblewrap git ripgrep ca-certificates curl unzip python3 xauth libvulkan1 mesa-vulkan-drivers libxkbcommon0 libwayland-client0 libwayland-cursor0 libwayland-egl1 libx11-6 libxcursor1 libxi6 libxrandr2 libegl1 libgl1
     rm -rf /var/lib/apt/lists/*
-    npm install -g @earendil-works/pi-coding-agent @oh-my-pi/pi-coding-agent deltabox-lite bun
+    npm install -g @earendil-works/pi-coding-agent @oh-my-pi/pi-coding-agent bun
+    mv /usr/local/bin/pi /usr/local/bin/pi-real
+    ln -s /opt/a4a/pi-wrapper/guard.py /usr/local/bin/pi
+    chmod +x /opt/a4a/pi-wrapper/guard.py
     # Install in /opt, not /root: accessible with either identity.
     export HOME=/opt/herdr
     export XDG_DATA_HOME=/opt/herdr/.local/share
@@ -31,7 +37,6 @@ From: node:24-trixie
     esac
     command -v pi
     command -v omp
-    command -v deltabox
     mkdir -p /workspace /home/agent /opt/a4a /tmp/.X11-unix
     touch /tmp/a4a-wayland
     chmod 1777 /home/agent

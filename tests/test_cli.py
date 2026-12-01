@@ -35,9 +35,12 @@ class CLIArgs(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
 
-    def test_base_supports_deltabox_glibc(self):
+    def test_recipe_uses_bubblewrap_not_deltabox(self):
         recipe = (CLI.parent / 'container.def').read_text()
         self.assertIn('From: node:24-trixie', recipe)
+        self.assertIn(' bubblewrap ', recipe)
+        self.assertNotIn('deltabox', recipe)
+        self.assertNotIn('fuse3', recipe)
 
     def test_run_default(self):
         args = self.argv('run', '--', '--help')
@@ -110,6 +113,12 @@ class CLIArgs(unittest.TestCase):
         self.assertIn(str(home) + ':/home/agent', args)
         self.assertNotIn('--fakeroot', args)
         self.assertTrue((home / '.pi').is_dir())
+
+    def test_bubblewrap_device_available(self):
+        self.assertIn('/dev/full:/dev/full', self.argv('shell'))
+
+    def test_no_fuse_device_binding(self):
+        self.assertNotIn('/dev/fuse:/dev/fuse', self.argv('shell'))
 
     def test_xauthority(self):
         auth = self.base / 'xauth'

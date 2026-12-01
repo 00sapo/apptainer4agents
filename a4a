@@ -89,7 +89,8 @@ HOST_HOME=$(cd -- "$HOME" && pwd -P)
 mkdir -p "$STATE/tmp/.X11-unix" "$STATE/var-tmp"
 touch "$STATE/tmp/a4a-wayland" "$STATE/tmp/a4a-xauthority"
 args=(exec --cleanenv --contain --no-mount hostfs,cwd --home "$HOST_HOME:/home/agent"
-    --bind "$STATE/tmp:/tmp" --bind "$STATE/var-tmp:/var/tmp")
+    --bind "$STATE/tmp:/tmp" --bind "$STATE/var-tmp:/var/tmp"
+    --bind /dev/full:/dev/full)
 [[ $WRITABLE == no ]] || args+=(--writable)
 [[ $ROOT == no ]] || args+=(--fakeroot)
 [[ -d $PROJECT ]] || die "project directory not found: $PROJECT"

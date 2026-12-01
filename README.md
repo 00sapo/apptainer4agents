@@ -18,7 +18,7 @@ packages and settings between sessions. No sudo needed to build or run.
 ## Features
 
 - Choose **herdr** (terminal) or **herdr-app** (desktop).
-- Pi, omp, and DeltaBox Lite included. No pi-deltabox extension installed.
+- Pi and omp included. Pi runs through a read-only Bubblewrap sandbox.
 - Writable system and your host home mounted at `/home/agent`. Fakeroot enabled by default.
 - Optional NVIDIA/AMD GPU access and X11/Wayland display sharing.
 
@@ -113,15 +113,21 @@ These paths assume the default location. If you use `--state` or XDG_DATA_HOME,
 use that location instead. Deleted system files cannot be reloaded; keep a backup
 if you may need them later.
 
-#### Home files and DeltaBox
+#### Pi write permissions
 
-Your whole host home is mounted at `/home/agent`, including your pi settings.
-**Changes there affect your real files. Do not delete the home to reset the container.**
+Apptainer mounts your host home at `/home/agent`. Herdr and ordinary shells can
+write to it. The `pi` command adds a separate Bubblewrap sandbox: files are
+read-only except for temporary files, session logs, and directories you approve.
 
-Pi manages DeltaBox through your own pi setup. `a4a` does not start DeltaBox
-sessions or install `pi-deltabox`. Review, accept, or discard changes from pi.
-Only operations routed through that integration are covered; herdr, other tools,
-and shell commands can still write directly to your home.
+When pi needs to write, it calls `request_write_access` with a directory and a
+non-empty reason. Pi exits, the wrapper asks you to type `yes`, then pi restarts
+with the saved conversation. Herdr stays running. Grants end when the wrapper exits.
+Approved writes change your real files immediately; there is no undo layer.
+
+DeltaBox is no longer installed or managed by this project. If your shared pi
+configuration still loads `pi-deltabox`, remove or disable it through pi's package
+configuration before testing the wrapper. Your host extensions are not changed
+by a container rebuild.
 
 #### Options
 
@@ -150,17 +156,6 @@ Options go before the command. For example:
 If GPU access was enabled during build, plain `./a4a run` keeps it enabled.
 To change interfaces, select the other one in `config.sh` and rebuild the system.
 
-### DeltaBox compatibility
-
-The container uses Debian Trixie (glibc 2.41) to support DeltaBox native modules
-that require glibc 2.39. If you built the older Bookworm image, rebuild the system
-using the steps above. Rebuilding keeps your host home and pi settings.
-
-A warning about `pi-deltabox` declaring `typebox` in dependencies is an extension
-packaging issue, not a glibc error. Update the extension through pi's package
-manager; if it persists, its maintainer needs to declare host-provided `typebox`
-as a peer dependency with range `*`. `a4a` does not modify your installed extensions.
-
 ## Internals
 
 `a4a` is a Bash script. `config.sh` holds defaults; `container.def` defines the
@@ -184,16 +179,17 @@ Checks:
 ```sh
 bash -n a4a bootstrap.sh config.sh
 python3 -m unittest discover -s tests -v
+node tests/test_request.mjs
 ```
 
-The 16 automated checks pass. Local Apptainer installation was tested;
-the container build was blocked by missing host account mappings. Full startup,
-GPU, and display support still need testing.
+The unit tests use mocked commands and extension APIs. Real Bubblewrap execution
+was blocked by this development environment's mount restrictions. The approval,
+restart, and isolation flow still needs end-to-end testing on your host.
 
 [Apptainer](https://apptainer.org/docs/user/latest/) ·
 [herdr](https://github.com/herdrdev/herdr) ·
 [herdr-app](https://github.com/herdrdev/herdr-app) ·
-[DeltaBox Lite](https://github.com/delta-box/deltabox-lite)
+[Bubblewrap](https://github.com/containers/bubblewrap)
 
 Author: apptainer4agents project · Date: 2026-12-01 · Version: 0.4
 Status: prototype · Readers: Linux users · Reading time: 3 minutes
