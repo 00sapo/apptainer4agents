@@ -43,5 +43,8 @@ From: node:24-trixie
     touch /tmp/a4a-wayland
     chmod 1777 /home/agent
 
+    # anything else you like, e.g.
+    apt install -y fish
+
 %environment
     export PATH=/usr/local/bin:$PATH
