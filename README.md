@@ -17,7 +17,7 @@ of your files. Approve access only to directories pi needs to change.
 ## Features
 
 - `run` starts pi; `shell` opens an unrestricted container Bash.
-- Pi uses Bubblewrap: files are read-only until approved.
+- Pi can install software in the writable container root; your real files stay read-only until approved.
 - Approval and revocation restart only pi, preserving its conversation.
 - Host-readable sessions for Ovis; filtered status reports for herdr.
 - Persistent container system, optional GPU, fakeroot by default.
@@ -74,6 +74,8 @@ Pi knows about two permission tools:
 - `revoke_write_access`: removes the directory's grant and overlapping grants,
   then restarts pi. Previous writes are not undone.
 
+After approval or denial, pi restarts and receives one automatic message describing
+the updated permissions, so it can continue without user prompting.
 Grants last until the wrapper exits. Writes affect your real files immediately.
 Approval is cooperative: it is not tamper-proof against hostile pi extensions.
 

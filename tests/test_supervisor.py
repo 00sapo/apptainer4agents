@@ -69,4 +69,6 @@ class SupervisorTests(unittest.TestCase):
                 self.assertEqual(len(calls), 2)
                 self.assertIn('/run/a4a-pi/sessions/saved.jsonl', calls[1])
                 self.assertIn('test', calls[1])
-                self.assertEqual(str(directory) in calls[1], allowed)
+                pairs = list(zip(calls[1], calls[1][1:], calls[1][2:]))
+                writable = any(a == '--bind' and b == str(directory) for a, b, _ in pairs)
+                self.assertEqual(writable, allowed)

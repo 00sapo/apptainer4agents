@@ -58,9 +58,8 @@ def seed_agent(source, target):
 def command(real, options, control, grants):
     args = ['bwrap', '--die-with-parent', '--new-session', '--unshare-user',
             '--unshare-pid', '--unshare-ipc', '--unshare-uts', '--cap-drop', 'ALL',
-            '--ro-bind', '/', '/', '--proc', '/proc', '--dev', '/dev',
+            '--bind', '/', '/', '--proc', '/proc', '--dev', '/dev',
             '--tmpfs', '/tmp', '--tmpfs', '/run',
-            '--bind', str(control), str(control),
             '--bind', str(control), '/run/a4a-pi',
             '--setenv', 'PI_CODING_AGENT_DIR', str(control / 'agent'),
             '--unsetenv', 'PI_CODING_AGENT_SESSION_DIR',
@@ -68,6 +67,12 @@ def command(real, options, control, grants):
             '--unsetenv', 'HERDR_SOCKET',
             '--setenv', 'HERDR_SOCKET_PATH', str(control / 'herdr.sock'), '--unsetenv', 'WAYLAND_DISPLAY',
             '--unsetenv', 'DISPLAY']
+    # The container root stays writable; real user data does not.
+    home = Path(os.environ.get('A4A_HOST_HOME', Path.home()))
+    args += ['--ro-bind', str(home), '/home/agent', '--ro-bind', str(home), str(home),
+             '--ro-bind', str(Path.cwd()), str(Path.cwd()),
+             # Private state lives under the home, so restore it after the read-only home.
+             '--bind', str(control), str(control)]
     for path in grants:
         args += ['--bind', str(path), str(path)]
     # The real socket is reachable through home aliases: hide both after grants.
@@ -212,16 +217,17 @@ def main(state=None):
         options = resume_options(options, session)
         if data.get('action') == 'revoke':
             grants = revoke(grants, path)
-            options += ['--append-system-prompt', f'Write access revoked for {str(path)!r} and overlapping grants.']
+            (control / 'notice.txt').write_text(f'Write access was revoked for {str(path)!r} and overlapping grants.')
             continue
         # The extension obtained TUI/RPC confirmation before publishing the request.
         if data.get('approved') is True:
             grants.append(path)
-            options += ['--append-system-prompt', f'User approved writes to {str(path)!r}. Other paths remain read-only.']
+            notice = f'Write access was granted to {str(path)!r}. Other paths remain read-only.'
             print('Granted. Restarting pi with the saved conversation.', file=sys.stderr)
         else:
-            options += ['--append-system-prompt', f'User DENIED write access to {str(path)!r}. Do not retry the same request without new user direction.']
+            notice = f'Write access was DENIED for {str(path)!r}. Do not retry without new user direction.'
             print('Denied. Restarting pi read-only.', file=sys.stderr)
+        (control / 'notice.txt').write_text(notice)
 
 
 if __name__ == '__main__':

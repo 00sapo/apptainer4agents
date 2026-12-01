@@ -25,11 +25,23 @@ class GuardTests(unittest.TestCase):
     def test_sandbox_readonly_and_private_namespaces(self):
         args = self.g.command('/real/pi', [], Path('/tmp/control'), [])
         self.assertIn('--ro-bind', args)
-        self.assertEqual(args[args.index('--ro-bind')+1:args.index('--ro-bind')+3], ['/', '/'])
         for flag in ['--unshare-pid', '--unshare-user', '--cap-drop', '--new-session']:
             self.assertIn(flag, args)
         self.assertNotIn('/workspace', args)
         self.assertNotIn('--session-dir', args)
+
+    def test_root_writable_home_readonly(self):
+        args = self.g.command('/real/pi', [], Path('/tmp/control'), [Path('/home/agent/project')])
+        self.assertIn('--bind', args[:args.index('--proc')])
+        self.assertIn('/', args[args.index('--bind') + 1:args.index('--proc')])
+        self.assertNotIn('--ro-bind', ' '.join(args[:args.index('--proc')]))
+        self.assertIn('--ro-bind', args)
+
+    def test_private_state_mounts_after_readonly_home(self):
+        args = self.g.command('/real/pi', [], Path('/tmp/control'), [])
+        home = next(i for i in range(len(args)) if args[i] == '--ro-bind' and args[i + 1] != '/dev/null')
+        state = max(i for i in range(len(args)) if args[i] == '--bind' and args[i + 1] == '/tmp/control')
+        self.assertGreater(state, home)
 
     def test_private_agent_state(self):
         with tempfile.TemporaryDirectory() as d:

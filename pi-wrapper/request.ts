@@ -1,10 +1,20 @@
 import { Type } from "typebox";
-import { writeFileSync, renameSync } from "node:fs";
+import { writeFileSync, renameSync, readFileSync, unlinkSync } from "node:fs";
 
-const instructions = `You are running inside a Bubblewrap sandbox. The home, project (including /workspace), and system are read-only. Temporary files and private pi state are writable. Before modifying real files, call request_write_access with an existing directory and a specific non-empty reason. Pi shows a TUI/RPC confirmation and the outside supervisor restarts only pi; do not ask the user to stop pi. Finish the current turn after requesting access. After restart check the approval result and retry; never assume access was granted. Writes to approved directories affect real files immediately. Call revoke_write_access to return a directory to read-only; overlapping grants are also removed.`;
+const instructions = `You are running inside a Bubblewrap sandbox. Your home, the project, and /workspace are read-only. The container root filesystem is writable: install packages, tools, and dependencies there freely (for example with apt-get or npm). Changes to the container persist in its state directory. Temporary files and private pi state are writable. Before modifying real files, call request_write_access with an existing directory and a specific non-empty reason. Pi shows a TUI/RPC confirmation and the outside supervisor restarts only pi; do not ask the user to stop pi. Finish the current turn after requesting access. After restart check the approval result and retry; never assume access was granted. Writes to approved directories affect real files immediately. Call revoke_write_access to return a directory to read-only; overlapping grants are also removed.`;
 
 export default function (pi: any) {
   let pending: any;
+  let started = false;
+  const readNotice = () => { try { const text = readFileSync("/run/a4a-pi/notice.txt", "utf8"); unlinkSync("/run/a4a-pi/notice.txt"); return text; } catch { return null; } };
+  // One automatic turn after the supervisor's restart, never on ordinary launches.
+  pi.on("session_start", (_event: any, ctx: any) => {
+    if (started) return;
+    const notice = readNotice();
+    if (!notice) return;
+    started = true;
+    ctx.sendUserMessage(`Permissions have been updated now. ${notice} Continue the previous task without asking the user to restart pi.`);
+  });
   pi.on("before_agent_start", async (event: any) => ({
     systemPrompt: event.systemPrompt + "\n\n" + instructions,
   }));
@@ -45,7 +55,7 @@ export default function (pi: any) {
       }
       const approved = await ctx.ui.confirm("Allow directory writes?", `${params.directory}\n\nReason: ${params.reason.trim()}\n\nWrites affect real files. Access lasts until pi exits or revokes it.`);
       if (!approved) {
-        return { isError: true, content: [{ type: "text", text: "The user denied write access. Do not retry without new user direction." }], details: {} };
+        return { isError: true, content: [{ type: "text", text: "The user denied write access to this real directory. Do not retry without new user direction. You may still install software in the writable container filesystem." }], details: {} };
       }
       pending = { directory: params.directory, reason: params.reason.trim(), approved: true };
       return { content: [{ type: "text", text: "Request queued. End this turn now. The user approved. The supervisor will stop pi and resume the conversation automatically." }], details: {} };
