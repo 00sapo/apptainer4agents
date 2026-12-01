@@ -28,12 +28,13 @@ function setup({ notice, answer = true } = {}) {
     pi: {
       registerTool: tool => { state.tools[tool.name] = tool; state.toolsCalled++; },
       on: (name, handler) => { state.handlers[name] = handler; },
+      sendMessage: (message, options) => state.sent.push({ message, options }),
     },
   });
   state.ctx = {
     hasUI: true,
     ui: { confirm: async () => { state.confirmations++; return answer; } },
-    sendUserMessage: message => state.sent.push(message),
+    // Event contexts do not expose message submission or editor helpers.
     sessionManager: { getSessionFile: () => '/run/a4a-pi/sessions/test.jsonl' },
   };
   state.request = () => {
@@ -100,8 +101,11 @@ const restarted = setup({ notice: 'Write access was granted to /home/agent/proje
 await restarted.handlers.session_start({}, restarted.ctx);
 await restarted.handlers.session_start({}, restarted.ctx);
 assert.equal(restarted.sent.length, 1);
-assert.match(restarted.sent[0], /Permissions have been updated now/);
-assert.match(restarted.sent[0], /Write access was granted/);
-assert.match(restarted.sent[0], /Continue the previous task/);
+assert.match(restarted.sent[0].message.content, /Pi restarted/);
+assert.match(restarted.sent[0].message.content, /Write access was granted/);
+assert.match(restarted.sent[0].message.content, /Continue the previous task/);
+assert.equal(restarted.sent[0].message.display, true);
+assert.equal(restarted.sent[0].options.triggerTurn, true);
+assert.equal(restarted.sent[0].options.deliverAs, 'followUp');
 
 console.log('PASS: tools, validation, approval/denial, restart notice, no ordinary notices');

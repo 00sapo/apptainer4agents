@@ -13,7 +13,11 @@ export default function (pi: any) {
     const notice = readNotice();
     if (!notice) return;
     started = true;
-    ctx.sendUserMessage(`Permissions have been updated now. ${notice} Continue the previous task without asking the user to restart pi.`);
+    pi.sendMessage({
+      customType: "a4a-permissions",
+      content: `Pi restarted. Permissions have been updated now. ${notice} Continue the previous task without asking the user to restart pi.`,
+      display: true,
+    }, { triggerTurn: true, deliverAs: "followUp" });
   });
   pi.on("before_agent_start", async (event: any) => ({
     systemPrompt: event.systemPrompt + "\n\n" + instructions,
