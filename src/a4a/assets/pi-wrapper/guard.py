@@ -55,6 +55,23 @@ def seed_agent(source, target):
             dest.chmod(0o600)
 
 
+def advertise_supervisor(control):
+    """Expose the wrapper's Pi identity and store to host process discovery.
+
+    Linux /proc/<pid>/environ reflects the environment at exec, not later
+    os.environ updates. Re-exec before taking locks or starting threads.
+    Only argv[0] changes; Python still executes this supervisor, not Pi.
+    """
+    agent = str(control / 'agent')
+    if sys.orig_argv[0] == 'pi' and os.environ.get('PI_CODING_AGENT_DIR') == agent:
+        return
+    env = os.environ.copy()
+    env.setdefault('A4A_SOURCE_AGENT_DIR', env.get('PI_CODING_AGENT_DIR', str(Path.home() / '.pi/agent')))
+    env['PI_CODING_AGENT_DIR'] = agent
+    env.pop('PI_CODING_AGENT_SESSION_DIR', None)
+    os.execve(sys.executable, ['pi', str(Path(__file__).resolve()), *sys.argv[1:]], env)
+
+
 def command(real, options, control, grants):
     args = ['bwrap', '--die-with-parent', '--new-session', '--unshare-user',
             '--unshare-pid', '--unshare-ipc', '--unshare-uts', '--cap-drop', 'ALL',
@@ -170,6 +187,7 @@ def main(state=None):
     key = hashlib.sha256(str(Path.cwd().resolve()).encode()).hexdigest()[:20]
     control = state / key
     control.mkdir(mode=0o700, exist_ok=True)
+    advertise_supervisor(control)
     lock = open(control / 'supervisor.lock', 'w')
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -178,8 +196,8 @@ def main(state=None):
         sys.exit('pi: another wrapper is running for this project')
     (control / 'sessions').mkdir(exist_ok=True)
     (control / 'request.json').unlink(missing_ok=True)
-    seed_agent(Path(os.environ.get('PI_CODING_AGENT_DIR', str(Path.home() / '.pi/agent'))),
-               control / 'agent')
+    source = os.environ.get('A4A_SOURCE_AGENT_DIR', os.environ.get('PI_CODING_AGENT_DIR', str(Path.home() / '.pi/agent')))
+    seed_agent(Path(source), control / 'agent')
     # Keep old sessions reachable without copying logs or exposing host config.
     if not (control / 'agent/sessions').exists():
         (control / 'agent/sessions').symlink_to(control / 'sessions', target_is_directory=True)

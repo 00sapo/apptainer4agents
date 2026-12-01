@@ -148,8 +148,11 @@ restarts. The home is mounted at both its original path and `/home/agent`.
 The working directory keeps its host path; `/workspace` is an additional alias.
 
 Private pi state lives in `STATE/pi`, mounted at the same path inside the container.
-`PI_CODING_AGENT_DIR` advertises each project's agent directory. Standard
-`agent/sessions` storage avoids the `--session-dir` override Ovis rejects.
+The foreground supervisor re-executes with argv[0] `pi` and
+`PI_CODING_AGENT_DIR` set to the project's agent directory. This lets Ovis
+validate the reported conversation against that directory even though the
+sandboxed Pi runs in a separate terminal session. Standard `agent/sessions`
+storage avoids the `--session-dir` override Ovis rejects.
 These directories contain private settings and may contain credentials.
 
 The herdr bridge permits only `pane.report_agent` and `pane.report_agent_session`,

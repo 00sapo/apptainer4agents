@@ -60,6 +60,7 @@ class SupervisorTests(unittest.TestCase):
                     return original_open(path, *args, **kwargs)
                 with patch.object(self.g.shutil, 'which', return_value='/bin/bwrap'), \
                      patch.object(self.g, 'run_child', side_effect=child), \
+                     patch.object(self.g, 'advertise_supervisor'), \
                      patch.object(self.g, 'seed_agent', side_effect=lambda source, target: target.mkdir()), \
                      patch.dict(self.g.os.environ, {'HERDR_SOCKET_PATH': ''}), \
                      patch.object(self.g.Path, 'cwd', return_value=directory), \

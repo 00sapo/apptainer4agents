@@ -11,6 +11,49 @@ class GuardTests(unittest.TestCase):
         cls.g = importlib.util.module_from_spec(SPEC)
         SPEC.loader.exec_module(cls.g)
 
+    def test_supervisor_advertises_pi_and_store_at_exec(self):
+        from unittest.mock import patch
+        import os
+        import sys
+        control = Path('/private/project')
+        with patch.object(sys, 'orig_argv', ['python3', '/usr/local/bin/pi']), \
+             patch.object(sys, 'argv', ['/usr/local/bin/pi', '-c']), \
+             patch.dict(os.environ, {'PI_CODING_AGENT_DIR': '/original/agent'}), \
+             patch.object(os, 'execve') as execute:
+            self.g.advertise_supervisor(control)
+        executable, argv, env = execute.call_args.args
+        self.assertEqual(executable, sys.executable)
+        self.assertEqual(argv[0], 'pi')
+        self.assertEqual(argv[2:], ['-c'])
+        self.assertEqual(env['PI_CODING_AGENT_DIR'], '/private/project/agent')
+        self.assertEqual(env['A4A_SOURCE_AGENT_DIR'], '/original/agent')
+        self.assertNotIn('--session-dir', argv)
+        with patch.object(sys, 'orig_argv', ['pi', '/wrapper/guard.py']), \
+             patch.dict(os.environ, {'PI_CODING_AGENT_DIR': '/private/project/agent'}), \
+             patch.object(os, 'execve') as execute:
+            self.g.advertise_supervisor(control)
+            execute.assert_not_called()
+
+    def test_advertisement_visible_in_proc_after_real_exec(self):
+        import json
+        import subprocess
+        import sys
+        with tempfile.TemporaryDirectory() as d:
+            probe = Path(d) / 'probe.py'
+            probe.write_text(
+                'import importlib.util,json,sys\n'
+                'from pathlib import Path\n'
+                f'spec=importlib.util.spec_from_file_location("guard", {str(SPEC.origin)!r})\n'
+                'guard=importlib.util.module_from_spec(spec); spec.loader.exec_module(guard)\n'
+                'guard.__file__=__file__\n'
+                'guard.advertise_supervisor(Path("/private/project"))\n'
+                'print(json.dumps({"argv":Path("/proc/self/cmdline").read_bytes().decode().split("\\0"),'
+                '"env":Path("/proc/self/environ").read_bytes().decode().split("\\0")}))\n')
+            result = subprocess.run([sys.executable, str(probe)], capture_output=True, text=True, timeout=5, check=True)
+            observed = json.loads(result.stdout)
+            self.assertEqual(observed['argv'][0], 'pi')
+            self.assertIn('PI_CODING_AGENT_DIR=/private/project/agent', observed['env'])
+
     def test_validate_directory(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
