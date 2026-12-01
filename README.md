@@ -157,13 +157,12 @@ python3 -m unittest discover -s tests -v
 node tests/test_request.mjs
 ```
 
+## Credits
+
 [Apptainer](https://apptainer.org/docs/user/latest/) ·
 [herdr](https://github.com/herdrdev/herdr) ·
 [Ovis](https://github.com/devswha/ovis) ·
 [Bubblewrap](https://github.com/containers/bubblewrap)
-
-Author: apptainer4agents project · Date: 2026-12-01 · Version: 0.6
-Status: prototype · Readers: Linux users · Reading time: 3 minutes
 
 License: GNU General Public License v3.0 or later. See [LICENSE](LICENSE).
 
