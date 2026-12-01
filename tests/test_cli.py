@@ -42,6 +42,12 @@ class CLIArgs(unittest.TestCase):
         self.assertNotIn('deltabox', recipe)
         self.assertNotIn('fuse3', recipe)
 
+    def test_fd_preinstalled(self):
+        recipe = (CLI.parent / 'container.def').read_text()
+        self.assertIn(' fd-find ', recipe)
+        self.assertIn('ln -s /usr/bin/fdfind /usr/local/bin/fd', recipe)
+        self.assertIn('    fd --version', recipe)
+
     def test_run_default(self):
         args = self.argv('run', '--', '--help')
         self.assertIn('--writable', args)
