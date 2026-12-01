@@ -9,18 +9,46 @@
 
 # a4a — sandboxed pi, inside your usual terminal
 
+`apptainer4agents` is a minimal, KISS tool to sandbox the [pi.dev](https://pi.dev) AI harness. Consisting of about 100 lines of code, it
+is meant to rely on existing well-tested tools for the heavy work, namely Apptainer,
+a containerization solution
+that is [super-efficient for CPU-heavy tasks](https://github.com/00sapo/Container-benchmarks) and Bubblewrap, the container behind Flatpak and Anthropic's sandbox. 
+
+The core principle is to offer a starting tool that is adaptable, forkable, and modifiable.
+
 ## Why
 
-Keep herdr and Ovis on your PC. Run pi inside Apptainer, with a read-only view
-of your files. Approve access only to directories pi needs to change.
+Keep herdr and Ovis on your PC. Run pi inside Apptainer, allow agents to install and configure their
+own OS, control what they can read and write. Approve access only to directories pi needs to change.
+
+All with ~100 lines of code.
+
+## FAQ
+
+- **Why Apptainer and not podman/docker/bubblewrap?** The reason is that I work with machine
+learning and statistics, so I actuallly prefer Apptainer. However, there is also a technical
+rational: Apptainer is designed from the ground to be relocatable (no complicated installations),
+rootless, configurable with common shell commands, and to support GPUs (both NVIDIA and AMD). You can certainly use
+docker/podman/any-other-container in place of Apptainer, just fork!
+
+- **Why Ovis and not herdr-app/pi-web-ui/put-your-gui-tool?** Because Ovis is the mroe mature GUI
+in the Linux agent echosystem AFAIK.
+
+- **Will you add feature X?** No, if I don't need it. But I'm happy to merge PRs carefully tested that stay in the KISS approach.
 
 ## Features
 
+- Compatibility and integration guaranteed for [Herdr](https://github.com/herdrdev/herdr) and [Ovis](https://github.com/devswha/ovis).
 - `run` starts pi; `shell` opens an unrestricted container Bash.
 - Pi can install software in the writable container root; your real files stay read-only until approved.
 - Approval and revocation restart only pi, preserving its conversation.
-- Host-readable sessions for Ovis; filtered status reports for herdr.
 - Persistent container system, optional GPU, fakeroot by default.
+
+## Wanted PRs
+
+- Network sandbox
+- Other agents (codex, claude, omp, opencde, dsh, etc.)
+- Testing and integration of more herdr guis
 
 ## User guide
 
@@ -29,12 +57,12 @@ of your files. Approve access only to directories pi needs to change.
 Run these from a host herdr pane:
 
 ```sh
-./a4a build
-./a4a run
-./a4a run -- -c                  # Continue the last conversation
-./a4a run -- --model MODEL
-./a4a --gpu nvidia run           # If GPU was not enabled during build
-./a4a shell                     # Unrestricted shell: writes affect real files
+a4a build
+a4a run
+a4a run -- -c                  # Continue the last conversation
+a4a run -- --model MODEL
+a4a --gpu nvidia run           # If GPU was not enabled during build
+a4a shell                     # Unrestricted shell: writes affect real files
 ```
 
 ### Installation
@@ -43,7 +71,7 @@ Prepare a Debian/Ubuntu PC:
 
 ```sh
 sudo apt-get update
-# Common tools.
+# Common tools, usually already installed
 sudo apt-get install -y bash python3 curl ca-certificates tar bzip2
 # Rootless container helpers.
 sudo apt-get install -y uidmap fakeroot
@@ -96,7 +124,7 @@ To discard container system changes, stop all container processes first:
 
 ```sh
 rm -rf -- ~/.local/share/apptainer4agents/rootfs
-./a4a build
+a4a build
 ```
 
 Use your actual state path if customized. This deletes system changes, not your
