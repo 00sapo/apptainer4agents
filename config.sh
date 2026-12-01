@@ -1,6 +1,4 @@
 # Trusted Bash file: executed by the CLI. Uncomment ONE choice per setting.
-HERDR=herdr
-# HERDR=herdr-app               # desktop alternative; does not install the TUI
 ROOT=yes
 # ROOT=no                      # equivalent to --no-root
 STATE=${XDG_DATA_HOME:-$HOME/.local/share}/apptainer4agents

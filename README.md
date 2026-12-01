@@ -1,191 +1,118 @@
 ```text
-          __________________________
-         /  herdr  |  pi  |  omp    /|
-        /__________________________/ |
-        |                          | |
-        |   a p p t a i n e r      | /
-        |__________________________|/
-                    a4a
+       ______________________
+      /  pi in Apptainer    /|
+     /____________________/ |
+     |  read • ask • write | /
+     |____________________|/
+               a4a
 ```
 
-# a4a — a persistent workspace for coding agents
+# a4a — sandboxed pi, inside your usual terminal
 
 ## Why
 
-Build your workspace once. Open it with herdr, run pi or omp, and keep your
-packages and settings between sessions. No sudo needed to build or run.
+Keep herdr and Ovis on your PC. Run pi inside Apptainer, with a read-only view
+of your files. Approve access only to directories pi needs to change.
 
 ## Features
 
-- Choose **herdr** (terminal) or **herdr-app** (desktop).
-- Pi and omp included. Pi runs through a read-only Bubblewrap sandbox.
-- Writable system and your host home mounted at `/home/agent`. Fakeroot enabled by default.
-- Optional NVIDIA/AMD GPU access and X11/Wayland display sharing.
+- `run` starts pi; `shell` opens an unrestricted container Bash.
+- Pi uses Bubblewrap: files are read-only until approved.
+- Approval and revocation restart only pi, preserving its conversation.
+- Host-readable sessions for Ovis; filtered status reports for herdr.
+- Persistent container system, optional GPU, fakeroot by default.
 
 ## User guide
 
 ### Small example commands
 
+Run these from a host herdr pane:
+
 ```sh
-./a4a build                 # Prepare the workspace once
-./a4a run                   # Open it; keep working where you left off
-./a4a shell                 # Open Bash to install packages or run commands
-./a4a --no-root run         # Run without simulated root
-./a4a --gpu nvidia run      # If GPU access was not enabled during build
+./a4a build
+./a4a run
+./a4a run -- -c                  # Continue the last conversation
+./a4a run -- --model MODEL
+./a4a --gpu nvidia run           # If GPU was not enabled during build
+./a4a shell                     # Unrestricted shell: writes affect real files
 ```
 
 ### Installation
 
-On a Debian/Ubuntu PC:
+Prepare a Debian/Ubuntu PC:
 
 ```sh
 sudo apt-get update
-# Common download and archive tools.
+# Common tools.
 sudo apt-get install -y bash curl ca-certificates tar bzip2
-# Tools for running containers without host root privileges.
+# Rootless container helpers.
 sudo apt-get install -y uidmap fakeroot
 ```
 
-In `config.sh`, uncomment **one** interface and optionally enable your GPU:
+Install herdr and Ovis **on the host**, using their own installation guides.
+Keep their pi integrations in your usual `~/.pi/agent` configuration; the wrapper
+reuses installed extensions read-only. It does not install or configure Ovis.
 
-```sh
-HERDR=herdr
-# HERDR=herdr-app
+Edit `config.sh` for GPU, display and storage defaults, then run `./a4a build`.
+The build downloads local Apptainer if missing and installs pi, omp and Bubblewrap.
+It does not install herdr or herdr-app in new containers.
 
-GPU=none
-# GPU=nvidia
-# GPU=amd
-```
-
-Then run `./a4a build`. It downloads Apptainer if missing and installs the
-container software. Run it as your normal user, **not with sudo**.
-
-If fakeroot fails, ensure your user has at least 65,536 IDs assigned in both
-`/etc/subuid` and `/etc/subgid`, and user namespaces are enabled.
-Follow [Apptainer's setup guide](https://apptainer.org/docs/admin/latest/user_namespace.html#fakeroot-feature).
-
-**Desktop only:** herdr-app needs X11/Wayland and a working Vulkan driver.
-Install the driver for your hardware on the host:
-
-```sh
-# Ubuntu + NVIDIA:
-sudo apt-get install -y ubuntu-drivers-common libvulkan1 vulkan-tools
-sudo ubuntu-drivers autoinstall
-sudo reboot
-
-# Debian + NVIDIA (enable contrib, non-free and non-free-firmware first):
-sudo apt-get install -y linux-headers-$(uname -r) nvidia-driver nvidia-vulkan-icd libvulkan1 vulkan-tools
-sudo reboot
-
-# Intel/AMD on either distribution, instead of the NVIDIA commands:
-sudo apt-get install -y libvulkan1 mesa-vulkan-drivers vulkan-tools
-```
-
-Check Vulkan with `vulkaninfo --summary`; for NVIDIA also run `nvidia-smi`.
+If fakeroot fails, ensure your account has at least 65,536 subordinate IDs in
+both `/etc/subuid` and `/etc/subgid`, and user namespaces are enabled.
+See [Apptainer setup](https://apptainer.org/docs/admin/latest/user_namespace.html#fakeroot-feature).
 
 ### Usage
 
-#### Work and continue later
+Pi knows about two permission tools:
 
-```sh
-./a4a run
-# Inside a herdr terminal:
-pi
-# Or: omp
-```
+- `request_write_access`: existing directory plus a non-empty reason; prompts
+  through pi's TUI/RPC UI, then restarts pi after approval.
+- `revoke_write_access`: removes the directory's grant and overlapping grants,
+  then restarts pi. Previous writes are not undone.
 
-Close the interface when done. Next time, run `./a4a run` again.
-System changes, home files, and project files stay on disk.
+Grants last until the wrapper exits. Writes affect your real files immediately.
+Approval is cooperative: it is not tamper-proof against hostile pi extensions.
 
-#### Discard system changes
+| Option | Effect |
+| --- | --- |
+| `--state DIR` | Store the environment elsewhere. |
+| `--project DIR` | Choose the project; default: current directory. |
+| `--no-root` | Disable fakeroot. |
+| `--gpu none\|nvidia\|amd` | Override the GPU choice saved at build time. |
+| `--gui auto\|none\|x11\|wayland\|both` | Choose display sharing. |
+| `--read-only` / `--writable` | Container system mode; writable by default. |
+| `--help` | Command help. |
 
-**Stop all programs in the container first, including background herdr servers.**
-These commands delete the installed container system and rebuild it. Your home
-and project files are kept.
+Options precede the command; pi arguments follow `--`.
+Host NVIDIA/AMD drivers are required for GPU access. A GPU selected during build
+is reused by plain `./a4a run`; the build does not install host drivers.
+
+To discard container system changes, stop all container processes first:
 
 ```sh
 rm -rf -- ~/.local/share/apptainer4agents/rootfs
 ./a4a build
-./a4a run
 ```
 
-These paths assume the default location. If you use `--state` or XDG_DATA_HOME,
-use that location instead. Deleted system files cannot be reloaded; keep a backup
-if you may need them later.
-
-#### Pi write permissions
-
-Apptainer mounts your host home at `/home/agent`. Herdr and ordinary shells can
-write to it. The `pi` command adds a separate Bubblewrap sandbox: files are
-read-only except for temporary files, private pi state, and directories you approve.
-The first wrapper launch for a project copies pi's settings, credentials, and trust files into its
-private project state; installed extensions and other resources stay read-only.
-Settings changed there do not update your host pi settings. Session directories
-remain under `/var/tmp/a4a-pi-sessions` in the container and may contain credentials.
-
-When pi needs to write, it calls `request_write_access` with a directory and a
-non-empty reason. Pi shows a confirmation dialog through its TUI or RPC client.
-After approval, the wrapper restarts pi with the saved conversation. Herdr stays
-running. Call `revoke_write_access` to remove access and overlapping grants.
-Revocation restarts pi; it does not undo existing changes.
-Grants also end when the wrapper exits. Pi receives sandbox instructions automatically.
-GUI clients must implement pi's RPC confirmation messages; Ovis compatibility has
-not been verified. This is a cooperative approval UI, not an independent security
-boundary: sandboxed code can forge its request file.
-Resume the last conversation with `pi -c`, or choose one with `pi --session ID`.
-Sessions and private settings persist per project; grants do not.
-
-Approved writes change your real files immediately; there is no undo layer.
-
-DeltaBox is no longer installed or managed by this project. If your shared pi
-configuration still loads `pi-deltabox`, remove or disable it through pi's package
-configuration before testing the wrapper. Your host extensions are not changed
-by a container rebuild.
-
-#### Options
-
-```text
-./a4a [options] [build|run|shell] [-- program arguments]
-```
-
-| Option | Use |
-| --- | --- |
-| `--state DIR` | Choose where the workspace is stored. |
-| `--project DIR` | Open another project (default: current directory). |
-| `--no-root` | Turn off fakeroot for this launch. |
-| `--gpu none\|nvidia\|amd` | Override the GPU choice saved during build. |
-| `--gui auto\|none\|x11\|wayland\|both` | Choose display sharing (default: auto). |
-| `--read-only` | Prevent system changes; home and project remain writable. |
-| `--writable` | Allow system changes (default). |
-| `--help` | Show command help. |
-
-Options go before the command. For example:
-
-```sh
-./a4a --gui none run
-./a4a shell -- -c 'pi --version'
-```
-
-If GPU access was enabled during build, plain `./a4a run` keeps it enabled.
-To change interfaces, select the other one in `config.sh` and rebuild the system.
+Use your actual state path if customized. This deletes system changes, not your
+host home. There is no overlay or undo for writes already made to the host.
 
 ## Internals
 
-`a4a` is a Bash script. `config.sh` holds defaults; `container.def` defines the
-container; `bootstrap.sh` installs local Apptainer when needed.
+`a4a` launches Apptainer; `pi-wrapper/guard.py` launches Bubblewrap and handles
+restarts. The home is mounted at both its original path and `/home/agent`.
+The working directory keeps its host path; `/workspace` is an additional alias.
 
-By default, `~/.local/share/apptainer4agents` contains:
+Private pi state lives in `STATE/pi`, mounted at the same path inside the container.
+`PI_CODING_AGENT_DIR` advertises each project's agent directory. Standard
+`agent/sessions` storage avoids the `--session-dir` override Ovis rejects.
+These directories contain private settings and may contain credentials.
 
-- `rootfs`: the writable container system — **not an overlay**.
-- `runtime`: local Apptainer, if downloaded by the build.
-- `tmp`, `var-tmp`: temporary files; `build-defaults`: interface and GPU choices.
-
-Your project appears at `/workspace`. Your host home is shared at `/home/agent`.
-Any old `STATE/home` from previous versions is left untouched but is no longer used.
-Pi and the selected herdr interface are available with or without fakeroot.
-
-**This is not a virtual machine:** programs can change shared files, and display
-sharing gives access to your desktop. Use one running environment per state directory.
+The herdr bridge permits only `pane.report_agent` and `pane.report_agent_session`,
+for the launching pane. It does not expose host command execution. Herdr's pi
+extension must already be installed. Ovis must be able to inspect the container
+processes and read the advertised host paths; full browser integration remains
+to be verified. Existing old sessions are not migrated to the new host state.
 
 Checks:
 
@@ -195,15 +122,10 @@ python3 -m unittest discover -s tests -v
 node tests/test_request.mjs
 ```
 
-Tests cover the extension, argument handling, and supervisor restart. Live tests
-through `./a4a` also verified pi startup, read-only writes, approval/denial,
-automatic restart, and `pi -c` conversation recovery. GPU/display integration and
-full interactive TUI behavior are not covered by those checks.
-
 [Apptainer](https://apptainer.org/docs/user/latest/) ·
 [herdr](https://github.com/herdrdev/herdr) ·
-[herdr-app](https://github.com/herdrdev/herdr-app) ·
+[Ovis](https://github.com/devswha/ovis) ·
 [Bubblewrap](https://github.com/containers/bubblewrap)
 
-Author: apptainer4agents project · Date: 2026-12-01 · Version: 0.4
+Author: apptainer4agents project · Date: 2026-12-01 · Version: 0.5
 Status: prototype · Readers: Linux users · Reading time: 3 minutes

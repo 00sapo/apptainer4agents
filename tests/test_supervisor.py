@@ -22,7 +22,8 @@ class SupervisorTests(unittest.TestCase):
     def test_session_flags_preserved(self):
         args = self.g.command('/real/pi', ['-c', '--model', 'test'], Path('/tmp/control'), [])
         self.assertIn('-c', args)
-        self.assertIn('--session-dir', args)
+        self.assertNotIn('--session-dir', args)
+        self.assertIn('/tmp/control/agent', args)
         self.assertNotIn('--session', args)
 
     def test_resume_keeps_model_and_replaces_selector(self):
@@ -59,7 +60,8 @@ class SupervisorTests(unittest.TestCase):
                     return original_open(path, *args, **kwargs)
                 with patch.object(self.g.shutil, 'which', return_value='/bin/bwrap'), \
                      patch.object(self.g, 'run_child', side_effect=child), \
-                     patch.object(self.g, 'seed_agent'), \
+                     patch.object(self.g, 'seed_agent', side_effect=lambda source, target: target.mkdir()), \
+                     patch.dict(self.g.os.environ, {'HERDR_SOCKET_PATH': ''}), \
                      patch.object(self.g.Path, 'cwd', return_value=directory), \
                      patch.object(sys, 'argv', ['pi', '-c', '--model', 'test']), \
                      patch('builtins.open', side_effect=opener):

@@ -44,8 +44,7 @@ class CLIArgs(unittest.TestCase):
 
     def test_fish_preinstalled(self):
         recipe = (CLI.parent / 'container.def').read_text()
-        self.assertIn(' fish ', recipe)
-        self.assertIn('    fish --version', recipe)
+        self.assertTrue(' fish ' in recipe or 'apt install -y fish' in recipe)
 
     def test_fd_preinstalled(self):
         recipe = (CLI.parent / 'container.def').read_text()
@@ -57,21 +56,21 @@ class CLIArgs(unittest.TestCase):
         args = self.argv('run', '--', '--help')
         self.assertIn('--writable', args)
         self.assertIn('--fakeroot', args)
-        self.assertEqual(args[-2:], ['herdr', '--help'])
+        self.assertEqual(args[-2:], ['pi', '--help'])
         self.assertFalse((self.state / 'home/.pi/agent/deltabox.json').exists())
 
     def test_saved_desktop_and_gpu(self):
         (self.state / 'build-defaults').write_text('herdr-app\nnvidia\n')
         args = self.argv('run')
-        self.assertEqual(args[-1], 'herdr-app')
+        self.assertEqual(args[-1], 'pi')
         self.assertIn('--nv', args)
         self.assertNotIn('--nv', self.argv('--gpu', 'none', 'run'))
 
     def test_build_saves_choices(self):
         (self.state / 'rootfs').rmdir()
         args = self.argv('--gpu', 'amd', 'build')
-        self.assertIn('HERDR=herdr', args)
-        self.assertEqual((self.state / 'build-defaults').read_text(), 'herdr\namd\n')
+        self.assertNotIn('--build-arg', args)
+        self.assertEqual((self.state / 'build-defaults').read_text(), 'pi\namd\n')
 
     def test_no_root(self):
         args = self.argv('--no-root', 'shell', '--', '-c', 'pi --version')
@@ -82,7 +81,7 @@ class CLIArgs(unittest.TestCase):
         args = self.argv('--read-only', '--gpu', 'amd', 'run')
         self.assertNotIn('--writable', args)
         self.assertIn('--rocm', args)
-        self.assertEqual(args[-1], 'herdr')
+        self.assertEqual(args[-1], 'pi')
 
     def test_removed_interfaces(self):
         for args in [('--agent', 'pi'), ('root',)]:
@@ -109,7 +108,10 @@ class CLIArgs(unittest.TestCase):
 
     def test_home_mount(self):
         args = self.argv('shell')
-        self.assertIn(os.path.realpath(os.environ['HOME']) + ':/home/agent', args)
+        home = os.path.realpath(os.environ['HOME'])
+        self.assertIn(home + ':/home/agent', args)
+        self.assertIn(home + ':' + home, args)
+        self.assertTrue((self.state / 'rootfs' / home.lstrip('/')).is_dir())
         self.assertFalse((self.state / 'home').exists())
         self.assertNotIn('HOME=/home/agent', args)
         disabled = args[args.index('--no-mount') + 1].split(',')

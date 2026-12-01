@@ -4,9 +4,6 @@ From: node:24-trixie
 %files
     pi-wrapper /opt/a4a/pi-wrapper
 
-%arguments
-    HERDR=herdr
-
 %post
     apt-get update
     apt-get install -y --no-install-recommends bubblewrap git ripgrep fd-find ca-certificates curl unzip python3 xauth libvulkan1 mesa-vulkan-drivers libxkbcommon0 libwayland-client0 libwayland-cursor0 libwayland-egl1 libx11-6 libxcursor1 libxi6 libxrandr2 libegl1 libgl1
@@ -17,26 +14,6 @@ From: node:24-trixie
     mv /usr/local/bin/pi /usr/local/bin/pi-real
     ln -s /opt/a4a/pi-wrapper/guard.py /usr/local/bin/pi
     chmod +x /opt/a4a/pi-wrapper/guard.py
-    # Install in /opt, not /root: accessible with either identity.
-    export HOME=/opt/herdr
-    export XDG_DATA_HOME=/opt/herdr/.local/share
-    mkdir -p "$HOME"
-    case "{{ HERDR }}" in
-        herdr)
-            curl -fsSL https://herdr.dev/install.sh -o /tmp/install-herdr.sh
-            HERDR_INSTALL_DIR=/usr/local/bin sh /tmp/install-herdr.sh
-            test -x /usr/local/bin/herdr
-            ;;
-        herdr-app)
-            curl -fsSL https://releases.herdr.dev/app/install.sh -o /tmp/install-herdr-app.sh
-            sh /tmp/install-herdr-app.sh
-            ln -s /opt/herdr/.local/bin/herdr-app /usr/local/bin/herdr-app
-            ln -s /opt/herdr/.local/bin/herdr-core /usr/local/bin/herdr-core
-            test -x /usr/local/bin/herdr-app
-            test -x /usr/local/bin/herdr-core
-            ;;
-        *) echo 'Invalid herdr choice' >&2; exit 1;;
-    esac
     command -v pi
     command -v omp
     mkdir -p /workspace /home/agent /opt/a4a /tmp/.X11-unix

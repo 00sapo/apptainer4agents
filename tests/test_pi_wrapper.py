@@ -29,7 +29,7 @@ class GuardTests(unittest.TestCase):
         for flag in ['--unshare-pid', '--unshare-user', '--cap-drop', '--new-session']:
             self.assertIn(flag, args)
         self.assertNotIn('/workspace', args)
-        self.assertIn('--session-dir', args)
+        self.assertNotIn('--session-dir', args)
 
     def test_private_agent_state(self):
         with tempfile.TemporaryDirectory() as d:
@@ -50,7 +50,7 @@ class GuardTests(unittest.TestCase):
             self.assertEqual((target / 'settings.json').read_text(), 'private')
         args = self.g.command('/real/pi', [], Path('/tmp/control'), [])
         self.assertIn('PI_CODING_AGENT_DIR', args)
-        self.assertIn('/run/a4a-pi/agent', args)
+        self.assertIn('/tmp/control/agent', args)
 
     def test_grant_is_explicit(self):
         args = self.g.command('/real/pi', [], Path('/tmp/control'), [Path('/home/agent/project')])

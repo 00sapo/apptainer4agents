@@ -60,15 +60,22 @@ def command(real, options, control, grants):
             '--unshare-pid', '--unshare-ipc', '--unshare-uts', '--cap-drop', 'ALL',
             '--ro-bind', '/', '/', '--proc', '/proc', '--dev', '/dev',
             '--tmpfs', '/tmp', '--tmpfs', '/run',
+            '--bind', str(control), str(control),
             '--bind', str(control), '/run/a4a-pi',
-            '--setenv', 'PI_CODING_AGENT_DIR', '/run/a4a-pi/agent',
+            '--setenv', 'PI_CODING_AGENT_DIR', str(control / 'agent'),
+            '--unsetenv', 'PI_CODING_AGENT_SESSION_DIR',
             '--unsetenv', 'DBUS_SESSION_BUS_ADDRESS', '--unsetenv', 'SSH_AUTH_SOCK',
-            '--unsetenv', 'HERDR_SOCKET', '--unsetenv', 'WAYLAND_DISPLAY',
+            '--unsetenv', 'HERDR_SOCKET',
+            '--setenv', 'HERDR_SOCKET_PATH', str(control / 'herdr.sock'), '--unsetenv', 'WAYLAND_DISPLAY',
             '--unsetenv', 'DISPLAY']
     for path in grants:
         args += ['--bind', str(path), str(path)]
-    return args + ['--', real, '--session-dir', '/run/a4a-pi/sessions',
-                   '-e', '/opt/a4a/pi-wrapper/request.ts', *options]
+    # The real socket is reachable through home aliases: hide both after grants.
+    upstream = os.environ.get('HERDR_SOCKET_PATH')
+    if upstream:
+        for socket_path in {Path(upstream), Path('/home/agent') / Path(upstream).relative_to(Path(os.environ.get('A4A_HOST_HOME', str(Path.home())))) if Path(upstream).is_relative_to(Path(os.environ.get('A4A_HOST_HOME', str(Path.home())))) else Path(upstream)}:
+            args += ['--ro-bind', '/dev/null', str(socket_path)]
+    return args + ['--', real, '-e', '/opt/a4a/pi-wrapper/request.ts', *options]
 
 
 def normalize_options(options):
@@ -153,7 +160,7 @@ def main(state=None):
     roots = [Path.home().resolve(), Path.cwd().resolve()]
     grants = []
     # Keep session logs after exit for recovery, never in the writable host home.
-    state = Path(state or '/var/tmp/a4a-pi-sessions')
+    state = Path(state or os.environ.get('A4A_PI_STATE', '/var/tmp/a4a-pi-sessions'))
     state.mkdir(mode=0o700, exist_ok=True)
     key = hashlib.sha256(str(Path.cwd().resolve()).encode()).hexdigest()[:20]
     control = state / key
@@ -168,11 +175,25 @@ def main(state=None):
     (control / 'request.json').unlink(missing_ok=True)
     seed_agent(Path(os.environ.get('PI_CODING_AGENT_DIR', str(Path.home() / '.pi/agent'))),
                control / 'agent')
-    print(f'pi session files: {control}', file=sys.stderr)
+    # Keep old sessions reachable without copying logs or exposing host config.
+    if not (control / 'agent/sessions').exists():
+        (control / 'agent/sessions').symlink_to(control / 'sessions', target_is_directory=True)
+    bridge = None
+    if os.environ.get('HERDR_SOCKET_PATH') and os.environ.get('HERDR_PANE_ID'):
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import herdr_bridge
+        endpoint = control / 'herdr.sock'
+        endpoint.unlink(missing_ok=True)
+        bridge = herdr_bridge.start(endpoint, os.environ['HERDR_SOCKET_PATH'], os.environ['HERDR_PANE_ID'])
+    print(f'pi agent directory: {control / "agent"}', file=sys.stderr)
+    print(f'pi session directory: {control / "agent/sessions"}', file=sys.stderr)
     while True:
         result = run_child(command('/usr/local/bin/pi-real', options, control, grants), control / 'request.json')
         request = control / 'request.json'
         if not request.is_file():
+            if bridge:
+                bridge.shutdown()
+                bridge.server_close()
             lock.close()
             return result
         try:
@@ -185,7 +206,7 @@ def main(state=None):
             continue
         request.unlink()
         session = data.get('session')
-        if not isinstance(session, str) or not session.startswith('/run/a4a-pi/sessions/') or not session.endswith('.jsonl') or '..' in Path(session).parts:
+        if not isinstance(session, str) or not session.endswith('.jsonl') or '..' in Path(session).parts or not any(session.startswith(prefix) for prefix in ('/run/a4a-pi/sessions/', str(control / 'sessions') + '/', str(control / 'agent/sessions') + '/')):
             lock.close()
             sys.exit('pi: cannot safely resume: invalid session path in request')
         options = resume_options(options, session)

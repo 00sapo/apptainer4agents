@@ -9,7 +9,7 @@ Usage: a4a [options] [build|run|shell] [-- program arguments]
 
 Commands:
   build              Download dependencies and create the environment
-  run                Start the interface selected during build (default command)
+  run                Start sandboxed pi (default command)
   shell              Open Bash
 
 Options (before the command):
@@ -29,7 +29,7 @@ Examples:
   a4a --gpu nvidia run    # If not enabled during build; overrides one launch
   a4a shell -- -c 'pi --version'
 
-Do not use sudo. Edit config.sh before build to choose herdr or herdr-app.
+Run from host herdr; Ovis stays on the host. Do not use sudo.
 HELP
 }
 GPU_OVERRIDE=
@@ -52,7 +52,6 @@ while (($#)); do
 done
 ACTION=${1:-run}; (($# == 0)) || shift
 [[ ${1:-} != -- ]] || shift
-case $HERDR in herdr|herdr-app) ;; *) die 'HERDR must be herdr or herdr-app';; esac
 case $GPU in none|nvidia|amd) ;; *) die 'invalid GPU mode';; esac
 case $GUI in auto|none|x11|wayland|both) ;; *) die 'invalid display mode';; esac
 case $ACTION in build|run|shell) ;; *) die "unknown command: $ACTION";; esac
@@ -73,25 +72,27 @@ if [[ $ACTION == build ]]; then
     [[ ! -e $IMAGE ]] || die "sandbox already exists: $IMAGE (will not overwrite)"
     cd -- "$BASE"
     # Save validated values as data, without executing them on later launches.
-    printf '%s\n' "$HERDR" "$GPU" > "$STATE/build-defaults"
-    exec apptainer build --fakeroot --build-arg "HERDR=$HERDR" --sandbox "$IMAGE" container.def
+    printf '%s\n' pi "$GPU" > "$STATE/build-defaults"
+    exec apptainer build --fakeroot --sandbox "$IMAGE" container.def
 fi
 [[ -d $IMAGE ]] || die 'run a4a build first'
 if [[ -f $STATE/build-defaults ]]; then
     { read -r HERDR; read -r BUILD_GPU; } < "$STATE/build-defaults"
-    [[ $HERDR == herdr || $HERDR == herdr-app ]] || die 'invalid saved herdr choice'
     case $BUILD_GPU in none|nvidia|amd) ;; *) die 'invalid saved GPU choice';; esac
     [[ $GPU_OVERRIDE == yes ]] || GPU=$BUILD_GPU
 fi
 [[ -n ${HOME:-} && -d $HOME ]] || die 'HOME must point to your host home directory'
 HOST_HOME=$(cd -- "$HOME" && pwd -P)
+# Preserve absolute host paths saved by herdr and pi. --writable needs a target.
+[[ $HOST_HOME != / ]] || die 'HOME must not be the host root'
+mkdir -p -- "$IMAGE$HOST_HOME"
 # Mount targets must exist when using --writable.
 mkdir -p "$STATE/tmp/.X11-unix" "$STATE/var-tmp"
 chmod 1777 "$STATE/tmp" "$STATE/var-tmp"
 touch "$STATE/tmp/a4a-wayland" "$STATE/tmp/a4a-xauthority"
 args=(exec --cleanenv --contain --no-mount hostfs,cwd --home "$HOST_HOME:/home/agent"
     --bind "$STATE/tmp:/tmp" --bind "$STATE/var-tmp:/var/tmp"
-    --bind /dev/full:/dev/full)
+    --bind /dev/full:/dev/full --bind "$HOST_HOME:$HOST_HOME")
 [[ $WRITABLE == no ]] || args+=(--writable)
 [[ $ROOT == no ]] || args+=(--fakeroot)
 [[ -d $PROJECT ]] || die "project directory not found: $PROJECT"
@@ -99,7 +100,13 @@ PROJECT=$(cd -- "$PROJECT" && pwd)
 # Do not expose container home and rootfs through the project mount.
 [[ $PROJECT != / ]] || die 'do not share the host root as a project'
 [[ $STATE != "$PROJECT" && $STATE != "$PROJECT/"* ]] || die 'state must be outside the project'
-args+=(--bind "$PROJECT:/workspace" --pwd /workspace)
+args+=(--bind "$PROJECT:/workspace" --pwd "$PROJECT")
+# Same-path state is readable by host Ovis.
+mkdir -p "$STATE/pi" "$IMAGE$STATE/pi"
+args+=(--bind "$STATE/pi:$STATE/pi" --env "A4A_PI_STATE=$STATE/pi" --env "A4A_HOST_HOME=$HOST_HOME")
+for name in HERDR_ENV HERDR_PANE_ID HERDR_TAB_ID HERDR_WORKSPACE_ID HERDR_SOCKET_PATH TERM_PROGRAM; do
+    [[ -z ${!name:-} ]] || args+=(--env "$name=${!name}")
+done
 case $GPU in nvidia) args+=(--nv);; amd) args+=(--rocm);; esac
 if [[ $GUI == auto ]]; then
     GUI=none
@@ -126,6 +133,6 @@ fi
 if [[ $ACTION == shell ]]; then
     set -- bash "$@"
 else
-    set -- "$HERDR" "$@"
+    set -- pi "$@"
 fi
 exec apptainer "${args[@]}" "${EXTRA[@]}" "$IMAGE" "$@"
