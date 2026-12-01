@@ -31,6 +31,27 @@ class GuardTests(unittest.TestCase):
         self.assertNotIn('/workspace', args)
         self.assertIn('--session', args)
 
+    def test_private_agent_state(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            source = root / 'host-agent'
+            source.mkdir()
+            (source / 'settings.json').write_text('{}')
+            (source / 'trust.json.lock').mkdir()
+            (source / 'npm').mkdir()
+            target = root / 'private-agent'
+            self.g.seed_agent(source, target)
+            self.assertEqual((target / 'settings.json').read_text(), '{}')
+            self.assertFalse((target / 'trust.json.lock').exists())
+            self.assertTrue((target / 'npm').is_symlink())
+            (target / 'settings.json').write_text('private')
+            self.assertEqual((source / 'settings.json').read_text(), '{}')
+            self.g.seed_agent(source, target)
+            self.assertEqual((target / 'settings.json').read_text(), 'private')
+        args = self.g.command('/real/pi', [], Path('/tmp/control'), [])
+        self.assertIn('PI_CODING_AGENT_DIR', args)
+        self.assertIn('/run/a4a-pi/agent', args)
+
     def test_grant_is_explicit(self):
         args = self.g.command('/real/pi', [], Path('/tmp/control'), [Path('/home/agent/project')])
         i = args.index('/home/agent/project')

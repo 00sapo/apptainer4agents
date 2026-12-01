@@ -27,12 +27,32 @@ def reason_from(data):
     return reason.strip()
 
 
+def seed_agent(source, target):
+    """Copy mutable pi state once; reuse installed resources read-only."""
+    if target.exists():
+        return
+    target.mkdir(mode=0o700)
+    if not source.is_dir():
+        return
+    resources = {'npm', 'extensions', 'skills', 'prompts', 'themes', 'node_modules'}
+    for item in source.iterdir():
+        if item.name.endswith('.lock') or item.name == 'sessions':
+            continue
+        dest = target / item.name
+        if item.name in resources:
+            dest.symlink_to(item.resolve(), target_is_directory=item.is_dir())
+        elif item.is_file():
+            shutil.copyfile(item, dest)
+            dest.chmod(0o600)
+
+
 def command(real, options, control, grants):
     args = ['bwrap', '--die-with-parent', '--new-session', '--unshare-user',
             '--unshare-pid', '--unshare-ipc', '--unshare-uts', '--cap-drop', 'ALL',
             '--ro-bind', '/', '/', '--proc', '/proc', '--dev', '/dev',
             '--tmpfs', '/tmp', '--tmpfs', '/run',
             '--bind', str(control), '/run/a4a-pi',
+            '--setenv', 'PI_CODING_AGENT_DIR', '/run/a4a-pi/agent',
             '--unsetenv', 'DBUS_SESSION_BUS_ADDRESS', '--unsetenv', 'SSH_AUTH_SOCK',
             '--unsetenv', 'HERDR_SOCKET', '--unsetenv', 'WAYLAND_DISPLAY',
             '--unsetenv', 'DISPLAY']
@@ -56,6 +76,8 @@ def main():
     state = Path('/var/tmp/a4a-pi-sessions')
     state.mkdir(mode=0o700, exist_ok=True)
     control = Path(tempfile.mkdtemp(prefix='session-', dir=state))
+    seed_agent(Path(os.environ.get('PI_CODING_AGENT_DIR', str(Path.home() / '.pi/agent'))),
+               control / 'agent')
     print(f'pi session files: {control}', file=sys.stderr)
     while True:
         result = subprocess.run(command('/usr/local/bin/pi-real', sys.argv[1:], control, grants))

@@ -117,7 +117,11 @@ if you may need them later.
 
 Apptainer mounts your host home at `/home/agent`. Herdr and ordinary shells can
 write to it. The `pi` command adds a separate Bubblewrap sandbox: files are
-read-only except for temporary files, session logs, and directories you approve.
+read-only except for temporary files, private pi state, and directories you approve.
+Each wrapper launch copies pi's settings, credentials, and trust files into its
+private session directory; installed extensions and other resources stay read-only.
+Settings changed there do not update your host pi settings. Session directories
+remain under `/var/tmp/a4a-pi-sessions` in the container and may contain credentials.
 
 When pi needs to write, it calls `request_write_access` with a directory and a
 non-empty reason. Pi exits, the wrapper asks you to type `yes`, then pi restarts
