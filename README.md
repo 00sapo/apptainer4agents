@@ -44,7 +44,7 @@ Prepare a Debian/Ubuntu PC:
 ```sh
 sudo apt-get update
 # Common tools.
-sudo apt-get install -y bash curl ca-certificates tar bzip2
+sudo apt-get install -y bash python3 curl ca-certificates tar bzip2
 # Rootless container helpers.
 sudo apt-get install -y uidmap fakeroot
 ```
@@ -53,7 +53,11 @@ Install herdr and Ovis **on the host**, using their own installation guides.
 Keep their pi integrations in your usual `~/.pi/agent` configuration; the wrapper
 reuses installed extensions read-only. It does not install or configure Ovis.
 
-Edit `config.sh` for GPU, display and storage defaults, then run `./a4a build`.
+Distribute just the executable `a4a`: a self-extracting ZIP. Put it anywhere and
+run `a4a --help` once. It creates `~/.config/apptainer4agents/config.sh`
+(or under `XDG_CONFIG_HOME`) without replacing existing settings.
+Edit that file for GPU, display and storage defaults, then run `a4a build`.
+The executable can be moved independently; existing container state is not moved.
 The build downloads local Apptainer if missing and installs pi, omp and Bubblewrap.
 It does not install herdr or herdr-app in new containers.
 
@@ -99,7 +103,12 @@ host home. There is no overlay or undo for writes already made to the host.
 
 ## Internals
 
-`a4a` launches Apptainer; `pi-wrapper/guard.py` launches Bubblewrap and handles
+`scripts/package.py` builds the single-file `a4a` from the repository sources.
+Its Bash header uses Python's standard ZIP library to extract versioned assets
+under `~/.config/apptainer4agents/bundles`. New bundles leave user settings intact.
+No separate `unzip` package is needed.
+
+`scripts/launcher.sh` launches Apptainer; `pi-wrapper/guard.py` launches Bubblewrap and handles
 restarts. The home is mounted at both its original path and `/home/agent`.
 The working directory keeps its host path; `/workspace` is an additional alias.
 
@@ -117,7 +126,8 @@ to be verified. Existing old sessions are not migrated to the new host state.
 Checks:
 
 ```sh
-bash -n a4a bootstrap.sh config.sh
+python3 scripts/package.py
+bash -n scripts/launcher.sh bootstrap.sh config.sh
 python3 -m unittest discover -s tests -v
 node tests/test_request.mjs
 ```

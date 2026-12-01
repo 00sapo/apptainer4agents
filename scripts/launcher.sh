@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# A4A_ASSETS is prepared by the single-file bootstrap.
+BASE=$A4A_ASSETS
+source "$A4A_CONFIG/config.sh"
+die() { printf 'a4a: %s\n' "$*" >&2; exit 1; }
+usage() {
+    cat <<'HELP'
+Usage: a4a [options] [build|run|shell] [-- program arguments]
+
+Commands:
+  build              Download dependencies and create the environment
+  run                Start sandboxed pi (default command)
+  shell              Open Bash
+
+Options (before the command):
+  --no-root          Disable fakeroot (enabled by default)
+  --state DIR        Persistent environment location
+  --project DIR      Project directory (default: current directory)
+  --gpu MODE         none | nvidia | amd (default: saved build choice)
+  --gui MODE         auto | none | x11 | wayland | both (default: auto)
+  --read-only        Read-only system filesystem; home/project stay writable
+  --writable         Writable system filesystem (default)
+  --help             Show this help
+
+Examples:
+  a4a build
+  a4a run
+  a4a --no-root shell
+  a4a --gpu nvidia run    # If not enabled during build; overrides one launch
+  a4a shell -- -c 'pi --version'
+
+Run from host herdr; Ovis stays on the host. Do not use sudo.
+HELP
+}
+GPU_OVERRIDE=
+PROJECT=$PWD
+while (($#)); do
+    case $1 in
+        --state|--project|--gpu|--gui)
+            (($# >= 2)) || die "missing value for $1"
+            case $1 in
+                --state) STATE=$2;; --project) PROJECT=$2;;
+                --gpu) GPU=$2; GPU_OVERRIDE=yes;; --gui) GUI=$2;;
+            esac; shift 2;;
+        --no-root) ROOT=no; shift;;
+        --read-only) WRITABLE=no; shift;;
+        --writable) WRITABLE=yes; shift;;
+        --help|-h) usage; exit;;
+        --*) die "unknown option: $1";;
+        *) break;;
+    esac
+done
+ACTION=${1:-run}; (($# == 0)) || shift
+[[ ${1:-} != -- ]] || shift
+case $GPU in none|nvidia|amd) ;; *) die 'invalid GPU mode';; esac
+case $GUI in auto|none|x11|wayland|both) ;; *) die 'invalid display mode';; esac
+case $ACTION in build|run|shell) ;; *) die "unknown command: $ACTION";; esac
+[[ $ROOT == yes || $ROOT == no ]] || die 'ROOT must be yes or no'
+[[ $WRITABLE == yes || $WRITABLE == no ]] || die 'WRITABLE must be yes or no'
+[[ $EUID != 0 ]] || die 'run as a regular user, without sudo'
+mkdir -p -- "$STATE"
+STATE=$(cd -- "$STATE" && pwd)
+IMAGE=$STATE/rootfs
+# Prefer the local runtime; build installs it if no host runtime is available.
+export PATH="$STATE/runtime/bin:$PATH"
+if ! command -v apptainer >/dev/null; then
+    [[ $ACTION == build ]] || die 'run a4a build first (also installs Apptainer)'
+    bash "$BASE/bootstrap.sh" "$STATE"
+fi
+if [[ $ACTION == build ]]; then
+    (($# == 0)) || die 'build takes no program arguments'
+    [[ ! -e $IMAGE ]] || die "sandbox already exists: $IMAGE (will not overwrite)"
+    cd -- "$BASE"
+    # Save validated values as data, without executing them on later launches.
+    printf '%s\n' pi "$GPU" > "$STATE/build-defaults"
+    exec apptainer build --fakeroot --sandbox "$IMAGE" container.def
+fi
+[[ -d $IMAGE ]] || die 'run a4a build first'
+if [[ -f $STATE/build-defaults ]]; then
+    { read -r HERDR; read -r BUILD_GPU; } < "$STATE/build-defaults"
+    case $BUILD_GPU in none|nvidia|amd) ;; *) die 'invalid saved GPU choice';; esac
+    [[ $GPU_OVERRIDE == yes ]] || GPU=$BUILD_GPU
+fi
+[[ -n ${HOME:-} && -d $HOME ]] || die 'HOME must point to your host home directory'
+HOST_HOME=$(cd -- "$HOME" && pwd -P)
+# Preserve absolute host paths saved by herdr and pi. --writable needs a target.
+[[ $HOST_HOME != / ]] || die 'HOME must not be the host root'
+mkdir -p -- "$IMAGE$HOST_HOME"
+# Mount targets must exist when using --writable.
+mkdir -p "$STATE/tmp/.X11-unix" "$STATE/var-tmp"
+chmod 1777 "$STATE/tmp" "$STATE/var-tmp"
+touch "$STATE/tmp/a4a-wayland" "$STATE/tmp/a4a-xauthority"
+args=(exec --cleanenv --contain --no-mount hostfs,cwd --home "$HOST_HOME:/home/agent"
+    --bind "$STATE/tmp:/tmp" --bind "$STATE/var-tmp:/var/tmp"
+    --bind /dev/full:/dev/full --bind "$HOST_HOME:$HOST_HOME")
+[[ $WRITABLE == no ]] || args+=(--writable)
+[[ $ROOT == no ]] || args+=(--fakeroot)
+[[ -d $PROJECT ]] || die "project directory not found: $PROJECT"
+PROJECT=$(cd -- "$PROJECT" && pwd)
+# Do not expose container home and rootfs through the project mount.
+[[ $PROJECT != / ]] || die 'do not share the host root as a project'
+[[ $STATE != "$PROJECT" && $STATE != "$PROJECT/"* ]] || die 'state must be outside the project'
+args+=(--bind "$PROJECT:/workspace" --pwd "$PROJECT")
+# Same-path state is readable by host Ovis.
+mkdir -p "$STATE/pi" "$IMAGE$STATE/pi"
+args+=(--bind "$STATE/pi:$STATE/pi" --env "A4A_PI_STATE=$STATE/pi" --env "A4A_HOST_HOME=$HOST_HOME")
+for name in HERDR_ENV HERDR_PANE_ID HERDR_TAB_ID HERDR_WORKSPACE_ID HERDR_SOCKET_PATH TERM_PROGRAM; do
+    [[ -z ${!name:-} ]] || args+=(--env "$name=${!name}")
+done
+case $GPU in nvidia) args+=(--nv);; amd) args+=(--rocm);; esac
+if [[ $GUI == auto ]]; then
+    GUI=none
+    [[ -z ${DISPLAY:-} ]] || GUI=x11
+    [[ -z ${WAYLAND_DISPLAY:-} ]] || GUI=wayland
+    [[ -z ${DISPLAY:-} || -z ${WAYLAND_DISPLAY:-} ]] || GUI=both
+fi
+if [[ $GUI == x11 || $GUI == both ]]; then
+    [[ -n ${DISPLAY:-} ]] || die 'DISPLAY is not set'
+    [[ -d /tmp/.X11-unix ]] || die 'X11 socket directory not found'
+    args+=(--bind /tmp/.X11-unix:/tmp/.X11-unix --env "DISPLAY=$DISPLAY")
+    auth=${XAUTHORITY:-$HOME/.Xauthority}
+    if [[ -f $auth ]]; then
+        args+=(--bind "$auth:/tmp/a4a-xauthority:ro" --env XAUTHORITY=/tmp/a4a-xauthority)
+    fi
+fi
+if [[ $GUI == wayland || $GUI == both ]]; then
+    [[ -n ${XDG_RUNTIME_DIR:-} && -n ${WAYLAND_DISPLAY:-} ]] || die 'Wayland environment is not set'
+    socket=$WAYLAND_DISPLAY
+    [[ $socket == /* ]] || socket=$XDG_RUNTIME_DIR/$socket
+    [[ -S $socket ]] || die "Wayland socket not found: $socket"
+    args+=(--bind "$socket:/tmp/a4a-wayland" --env XDG_RUNTIME_DIR=/tmp --env WAYLAND_DISPLAY=a4a-wayland)
+fi
+if [[ $ACTION == shell ]]; then
+    set -- bash "$@"
+else
+    set -- pi "$@"
+fi
+exec apptainer "${args[@]}" "${EXTRA[@]}" "$IMAGE" "$@"

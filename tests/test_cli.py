@@ -14,6 +14,9 @@ class CLIArgs(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
+        self.env_patch = patch.dict(os.environ, {'XDG_CONFIG_HOME': str(Path(self.tmp.name) / 'config')})
+        self.env_patch.start()
+        self.addCleanup(self.env_patch.stop)
         self.base = Path(self.tmp.name)
         self.state = self.base / 'state con spazi'
         self.project = self.base / 'project con spazi'

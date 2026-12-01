@@ -9,7 +9,7 @@ import unittest
 class HostIntegration(unittest.TestCase):
     def test_run_targets_pi_and_advertises_host_state(self):
         root = Path(__file__).resolve().parents[1]
-        text = (root / 'a4a').read_text()
+        text = (root / 'scripts/launcher.sh').read_text()
         self.assertIn('set -- pi "$@"', text)
         self.assertIn('A4A_PI_STATE', text)
         self.assertNotIn('"$HERDR" "$@"', text)
