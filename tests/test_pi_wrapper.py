@@ -18,7 +18,7 @@ class GuardTests(unittest.TestCase):
         control = Path('/private/project')
         with patch.object(sys, 'orig_argv', ['python3', '/usr/local/bin/pi']), \
              patch.object(sys, 'argv', ['/usr/local/bin/pi', '-c']), \
-             patch.dict(os.environ, {'PI_CODING_AGENT_DIR': '/original/agent'}), \
+             patch.dict(os.environ, {'PI_CODING_AGENT_DIR': '/original/agent', 'A4A_SOURCE_AGENT_DIR': '/original/agent'}), \
              patch.object(os, 'execve') as execute:
             self.g.advertise_supervisor(control)
         executable, argv, env = execute.call_args.args
@@ -53,6 +53,35 @@ class GuardTests(unittest.TestCase):
             observed = json.loads(result.stdout)
             self.assertEqual(observed['argv'][0], 'pi')
             self.assertIn('PI_CODING_AGENT_DIR=/private/project/agent', observed['env'])
+
+    def test_concurrent_controls_share_only_transcripts(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as d:
+            project = Path(d)
+            with patch.object(self.g.sys, 'orig_argv', ['python3', '/usr/local/bin/pi']):
+                first = self.g.session_control(project)
+                second = self.g.session_control(project)
+            self.assertNotEqual(first, second)
+            self.assertEqual(first.parent, project / 'runs')
+            import fcntl
+            with open(first / 'supervisor.lock', 'w') as one, open(second / 'supervisor.lock', 'w') as two:
+                fcntl.flock(one, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(two, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            (project / 'sessions').mkdir()
+            (project / 'sessions/old.jsonl').write_text('legacy conversation')
+            for control in (first, second):
+                self.g.seed_agent(project / 'missing', control / 'agent')
+                self.g.link_sessions(project, control)
+            (first / 'request.json').write_text('first')
+            self.assertFalse((second / 'request.json').exists())
+            self.assertEqual((second / 'agent/sessions/old.jsonl').read_text(), 'legacy conversation')
+            self.assertEqual((first / 'agent/sessions').resolve(), (second / 'agent/sessions').resolve())
+            args = self.g.command('/real/pi', [], first, [])
+            shared = str((project / 'sessions').resolve())
+            self.assertIn(['--bind', shared, shared], [args[i:i+3] for i in range(len(args)-2)])
+            with patch.object(self.g.sys, 'orig_argv', ['pi', '/wrapper/guard.py']), \
+                 patch.dict(self.g.os.environ, {'A4A_RUN_ID': first.name}):
+                self.assertEqual(self.g.session_control(project), first)
 
     def test_validate_directory(self):
         with tempfile.TemporaryDirectory() as d:

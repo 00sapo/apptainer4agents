@@ -55,6 +55,27 @@ def seed_agent(source, target):
             dest.chmod(0o600)
 
 
+def session_control(project):
+    """Keep live requests and sockets private to one supervisor, across exec."""
+    runs = project / 'runs'
+    runs.mkdir(mode=0o700, exist_ok=True)
+    run_id = os.environ.get('A4A_RUN_ID', '')
+    if sys.orig_argv[0] == 'pi' and run_id and Path(run_id).name == run_id:
+        control = runs / run_id
+        if control.is_dir():
+            return control
+    return Path(tempfile.mkdtemp(prefix='run-', dir=runs))
+
+
+def link_sessions(project, control):
+    """Share project transcripts, not settings, requests, notices or sockets."""
+    sessions = project / 'sessions'
+    sessions.mkdir(exist_ok=True)
+    for link in (control / 'sessions', control / 'agent/sessions'):
+        if not link.exists():
+            link.symlink_to(sessions, target_is_directory=True)
+
+
 def advertise_supervisor(control):
     """Expose the wrapper's Pi identity and store to host process discovery.
 
@@ -67,6 +88,7 @@ def advertise_supervisor(control):
         return
     env = os.environ.copy()
     env.setdefault('A4A_SOURCE_AGENT_DIR', env.get('PI_CODING_AGENT_DIR', str(Path.home() / '.pi/agent')))
+    env['A4A_RUN_ID'] = control.name
     env['PI_CODING_AGENT_DIR'] = agent
     env.pop('PI_CODING_AGENT_SESSION_DIR', None)
     os.execve(sys.executable, ['pi', str(Path(__file__).resolve()), *sys.argv[1:]], env)
@@ -90,6 +112,11 @@ def command(real, options, control, grants):
              '--ro-bind', str(Path.cwd()), str(Path.cwd()),
              # Private state lives under the home, so restore it after the read-only home.
              '--bind', str(control), str(control)]
+    # The shared store is a sibling of the private run directory, under RO home.
+    sessions = control / 'sessions'
+    if sessions.exists():
+        shared = str(sessions.resolve())
+        args += ['--bind', shared, shared]
     for path in grants:
         args += ['--bind', str(path), str(path)]
     # The real socket is reachable through home aliases: hide both after grants.
@@ -185,22 +212,20 @@ def main(state=None):
     state = Path(state or os.environ.get('A4A_PI_STATE', '/var/tmp/a4a-pi-sessions'))
     state.mkdir(mode=0o700, exist_ok=True)
     key = hashlib.sha256(str(Path.cwd().resolve()).encode()).hexdigest()[:20]
-    control = state / key
-    control.mkdir(mode=0o700, exist_ok=True)
+    project = state / key
+    project.mkdir(mode=0o700, exist_ok=True)
+    control = session_control(project)
     advertise_supervisor(control)
     lock = open(control / 'supervisor.lock', 'w')
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         lock.close()
-        sys.exit('pi: another wrapper is running for this project')
-    (control / 'sessions').mkdir(exist_ok=True)
+        sys.exit('pi: this supervisor run is already active')
     (control / 'request.json').unlink(missing_ok=True)
     source = os.environ.get('A4A_SOURCE_AGENT_DIR', os.environ.get('PI_CODING_AGENT_DIR', str(Path.home() / '.pi/agent')))
     seed_agent(Path(source), control / 'agent')
-    # Keep old sessions reachable without copying logs or exposing host config.
-    if not (control / 'agent/sessions').exists():
-        (control / 'agent/sessions').symlink_to(control / 'sessions', target_is_directory=True)
+    link_sessions(project, control)
     bridge = None
     if os.environ.get('HERDR_SOCKET_PATH') and os.environ.get('HERDR_PANE_ID'):
         sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -229,7 +254,7 @@ def main(state=None):
             continue
         request.unlink()
         session = data.get('session')
-        if not isinstance(session, str) or not session.endswith('.jsonl') or '..' in Path(session).parts or not any(session.startswith(prefix) for prefix in ('/run/a4a-pi/sessions/', str(control / 'sessions') + '/', str(control / 'agent/sessions') + '/')):
+        if not isinstance(session, str) or not session.endswith('.jsonl') or '..' in Path(session).parts or not any(session.startswith(prefix) for prefix in ('/run/a4a-pi/sessions/', str(control / 'sessions') + '/', str(control / 'agent/sessions') + '/', str(project / 'sessions') + '/', str(project / 'agent/sessions') + '/')):
             lock.close()
             sys.exit('pi: cannot safely resume: invalid session path in request')
         options = resume_options(options, session)
