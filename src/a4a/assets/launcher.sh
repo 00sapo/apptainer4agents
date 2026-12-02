@@ -141,6 +141,7 @@ if [[ $FORWARD_GPG == yes ]]; then
     args+=(--bind "$gpg_socket:/tmp/a4a-gpg-agent" --bind "$gpg_home:$gpg_home:ro"
         --env A4A_GPG_AGENT_SOCKET=/tmp/a4a-gpg-agent --env "A4A_GPG_HOME=$gpg_home")
 fi
+args+=(--env "A4A_DENIED_HOME_PATHS=${A4A_DENIED_HOME_PATHS:-[]}" --env "A4A_SECRET_SCAN=${A4A_SECRET_SCAN:-yes}")
 for name in HERDR_ENV HERDR_PANE_ID HERDR_TAB_ID HERDR_WORKSPACE_ID HERDR_SOCKET_PATH TERM_PROGRAM; do
     [[ -z ${!name:-} ]] || args+=(--env "$name=${!name}")
 done

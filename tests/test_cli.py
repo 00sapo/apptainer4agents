@@ -106,6 +106,11 @@ class CLIArgs(unittest.TestCase):
             self.assertIn('A4A_GPG_AGENT_SOCKET=/tmp/a4a-gpg-agent', args)
             self.assertIn(f'A4A_GPG_HOME={self.base}', args)
 
+    def test_privacy_config_is_forwarded(self):
+        args = self.argv('run', settings='denied_home_paths = ["private", ".config/secrets"]\nsecret_scan = false\n')
+        self.assertIn('A4A_SECRET_SCAN=no', args)
+        self.assertIn('A4A_DENIED_HOME_PATHS=["private", ".config/secrets"]', args)
+
     def test_run_default(self):
         args = self.argv('run', '--', '--help')
         self.assertIn('--writable', args)

@@ -9,20 +9,22 @@ from .errors import Failure
 GPUS = ('none', 'nvidia', 'amd')
 GUIS = ('auto', 'none', 'x11', 'wayland', 'both')
 DEFAULT_STATE = '~/.local/share/apptainer4agents'
-KEYS = {'root', 'writable', 'gpu', 'gui', 'state', 'extra'}
+KEYS = {'root', 'writable', 'gpu', 'gui', 'state', 'extra', 'denied_home_paths', 'secret_scan'}
 
 
 class Settings:
     """Validated settings, ready to pass to the Bash launcher."""
 
     def __init__(self, root=True, writable=True, gpu='nvidia', gui='auto',
-                 state=DEFAULT_STATE, extra=()):
+                 state=DEFAULT_STATE, extra=(), denied_home_paths=(), secret_scan=True):
         self.root = root
         self.writable = writable
         self.gpu = gpu
         self.gui = gui
         self.state = state
         self.extra = list(extra)
+        self.denied_home_paths = list(denied_home_paths)
+        self.secret_scan = secret_scan
 
     @property
     def state_dir(self):
@@ -56,6 +58,9 @@ def build(data):
         raise Failure('config.toml: extra must be a list of strings')
     if any('\n' in a for a in extra):
         raise Failure('config.toml: extra entries cannot contain newlines')
+    denied = data.get('denied_home_paths', [])
+    if not isinstance(denied, list) or not all(isinstance(p, str) and p.strip() and not Path(p).is_absolute() and '..' not in Path(p).parts and Path(p).parts for p in denied):
+        raise Failure('config.toml: denied_home_paths must be home-relative paths without ..')
     return Settings(
         root=_boolean(data, 'root', True),
         writable=_boolean(data, 'writable', True),
@@ -63,6 +68,8 @@ def build(data):
         gui=_choice(data, 'gui', GUIS, 'auto'),
         state=os.path.expanduser(state),
         extra=extra,
+        denied_home_paths=denied,
+        secret_scan=_boolean(data, 'secret_scan', True),
     )
 
 
@@ -110,6 +117,11 @@ state = {json.dumps(settings.state)}
 
 # Extra Apptainer arguments, placed before the image.
 extra = [{extra}]
+
+# Additional home-relative files/directories hidden from Pi.
+denied_home_paths = {json.dumps(settings.denied_home_paths)}
+# Scan UTF-8 non-binary files smaller than 500,000 bytes with Gitleaks.
+secret_scan = {json.dumps(settings.secret_scan)}
 '''
 
 

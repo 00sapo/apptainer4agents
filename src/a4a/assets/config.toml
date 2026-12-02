@@ -19,6 +19,11 @@ gui = "auto"
 # state = "~/.local/share/apptainer4agents"
 # state = "/path/to/disk/agents"
 
+# Extend the built-in sensitive home path blocklist (home-relative paths).
+denied_home_paths = []
+# Scan UTF-8 non-binary files smaller than 500,000 bytes before Pi starts.
+secret_scan = true
+
 # Extra Apptainer arguments, placed before the image.
 extra = []
 # extra = ["--bind", "/data:/data"]

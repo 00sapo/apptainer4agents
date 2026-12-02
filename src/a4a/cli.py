@@ -1,5 +1,6 @@
 """Install default assets on first use, then run the Bash launcher."""
 import os
+import json
 from pathlib import Path
 import shutil
 import sys
@@ -57,6 +58,8 @@ def environment(settings):
         'A4A_GUI': settings.gui,
         'A4A_STATE': str(settings.state_dir),
         'A4A_EXTRA': '\n'.join(settings.extra),
+        'A4A_DENIED_HOME_PATHS': json.dumps(settings.denied_home_paths),
+        'A4A_SECRET_SCAN': 'yes' if settings.secret_scan else 'no',
     }
 
 
