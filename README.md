@@ -14,7 +14,7 @@ is meant to rely on existing well-tested tools for the heavy work, namely **Appt
 a containerization solution
 that is [super-efficient for CPU-heavy tasks](https://github.com/00sapo/Container-benchmarks), **Bubblewrap**, the container behind Flatpak and Anthropic's sandbox, and **Gitleaks**, a scanner of sensible credentials inside files.
 
-The core principle is to offer a starting tool that is adaptable, forkable, and modifiable.
+The core principle is to offer a starting tool that is adaptable, forkable, and modifiable. This is not a security tool against malicious code.
 
 ## Why
 
@@ -33,10 +33,9 @@ docker/podman/any-other-container in place of Apptainer, just fork!
 root file system slently could theoretically allow the agent to introduce masqueraded code and
 executable substitution that bypasses the sandbox. However, in practice this won't happen unless the
 agent is instructed to do so. We also inject a security system prompt to induce the agent not to
-follow instructions attempting at bypassing the read and write limits imposed. In general, **do not
-use this tool with untrusted code**.
+follow instructions attempting at bypassing the read and write limits imposed. In general, *do not assume that this tool protects you from potentially malicious code*.
 
-- **Why Ovis and not herdr-app/pi-web-ui/put-your-gui-tool?** Because Ovis is the more mature GUI
+- **Why Ovis and not herdr-app/pi-web-ui/put-your-gui-tool?** Because Ovis is the most mature herdr GUI
 in the Linux agent ecosystem AFAIK.
 
 - **Will you add feature X?** No, if I don't need it. But I'm happy to merge PRs carefully tested that stay in the KISS approach.
