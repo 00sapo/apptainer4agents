@@ -216,24 +216,6 @@ License: GNU General Public License v3.0 or later. See [LICENSE](LICENSE).
 ## Release
 
 ```sh
-scripts/sync-assets.py        # copy edited assets into the package
-python3 scripts/release.py patch  # or minor / major
-```
-
-The release script requires a clean working tree and confirmation in an
-interactive terminal. It bumps the version, builds the packages in a temporary
-directory, unpacks the wheel there, and runs all tests with the new package
-metadata on the path. Build or test failures restore the original
-`pyproject.toml`. Your installed package is not changed, and no virtual
-environment or pip install is used.
-
-After tests pass, it uploads only the new artifacts to PyPI, then commits, tags,
-pushes, and creates the GitHub release. Upload happens before tagging. If an
-upload fails, the new version is kept because PyPI may already have accepted
-some files; check PyPI before retrying. It needs `build`, `twine` and `gh` with
-PyPI and GitHub credentials. With uv, install them in a persistent environment
-and run the script with it:
-
-```sh
-uv run scripts/release.py patch
+uv run scripts/sync-assets.py        # copy edited assets into the package
+uv run scripts/release.py patch # or minor or major
 ```
