@@ -6,7 +6,7 @@ From: node:24-trixie
 
 %post
     apt-get update
-    apt-get install -y --no-install-recommends bubblewrap git ripgrep fd-find ca-certificates curl unzip python3 xauth libvulkan1 mesa-vulkan-drivers libxkbcommon0 libwayland-client0 libwayland-cursor0 libwayland-egl1 libx11-6 libxcursor1 libxi6 libxrandr2 libegl1 libgl1
+    apt-get install -y --no-install-recommends bubblewrap git openssh-client gnupg ripgrep fd-find ca-certificates curl unzip python3 xauth libvulkan1 mesa-vulkan-drivers libxkbcommon0 libwayland-client0 libwayland-cursor0 libwayland-egl1 libx11-6 libxcursor1 libxi6 libxrandr2 libegl1 libgl1
     ln -s /usr/bin/fdfind /usr/local/bin/fd
     fd --version
     rm -rf /var/lib/apt/lists/*
