@@ -220,9 +220,11 @@ class CLIArgs(unittest.TestCase):
         self.assertIn('XAUTHORITY=/tmp/a4a-xauthority', args)
         self.assertTrue((self.state / 'tmp/a4a-xauthority').is_file())
 
-    def test_state_inside_project(self):
-        result = self.run_cli('--project', str(self.base), 'run')
-        self.assertNotEqual(result.returncode, 0)
+    def test_state_inside_home_project(self):
+        args = self.argv('--project', str(self.base), 'run',
+                         env={'HOME': str(self.base)})
+        self.assertIn(f'{self.base}:/workspace', args)
+        self.assertIn(f'A4A_STATE={self.state}', args)
 
     def test_version_comes_from_package_metadata(self):
         overrides = dict(os.environ, XDG_CONFIG_HOME=str(self.config_home),

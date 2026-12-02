@@ -122,7 +122,8 @@ class GuardTests(unittest.TestCase):
         self.assertIn('--ro-bind', args)
         for flag in ['--unshare-pid', '--unshare-user', '--cap-drop', '--new-session']:
             self.assertIn(flag, args)
-        self.assertNotIn('/workspace', args)
+        self.assertIn(['--ro-bind', str(Path.cwd()), '/workspace'],
+                      [args[i:i+3] for i in range(len(args)-2)])
         self.assertNotIn('--session-dir', args)
 
     def test_root_writable_home_readonly(self):
@@ -137,6 +138,26 @@ class GuardTests(unittest.TestCase):
         home = next(i for i in range(len(args)) if args[i] == '--ro-bind' and args[i + 1] != '/dev/null')
         state = max(i for i in range(len(args)) if args[i] == '--bind' and args[i + 1] == '/tmp/control')
         self.assertGreater(state, home)
+
+    def test_runtime_state_hidden_after_grants_before_control_restore(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d)
+            state = home / 'state'
+            state.mkdir()
+            control = state / 'pi/project/runs/run-one'
+            with patch.dict(self.g.os.environ, {'A4A_HOST_HOME': str(home), 'A4A_STATE': str(state)}), \
+                 patch.object(self.g.Path, 'cwd', return_value=home):
+                args = self.g.command('/real/pi', [], control, [home])
+            triples = [args[i:i+3] for i in range(len(args)-2)]
+            grant = next(i for i in range(len(args)-2)
+                         if args[i:i+3] == ['--bind', str(home), str(home)])
+            for alias in (state, Path('/home/agent/state'), Path('/workspace/state')):
+                mask = next(
+                    i for i in range(len(args)-1) if args[i:i+2] == ['--tmpfs', str(alias)])
+                self.assertGreater(mask, grant)
+                self.assertLess(mask, next(i for i in range(len(args)-2)
+                    if args[i:i+3] == ['--bind', str(control), str(control)]))
 
     def test_private_agent_state(self):
         with tempfile.TemporaryDirectory() as d:

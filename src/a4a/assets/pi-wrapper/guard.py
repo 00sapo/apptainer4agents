@@ -155,15 +155,24 @@ def command(real, options, control, grants, blocked=()):
     home = Path(os.environ.get('A4A_HOST_HOME', Path.home()))
     args += ['--ro-bind', str(home), '/home/agent', '--ro-bind', str(home), str(home),
              '--ro-bind', str(Path.cwd()), str(Path.cwd()),
-             # Private state lives under the home, so restore it after the read-only home.
-             '--bind', str(control), str(control)]
+             '--ro-bind', str(Path.cwd()), '/workspace']
+    for path in grants:
+        args += ['--bind', str(path), str(path)]
+    # Hide the host runtime (especially writable rootfs) through every alias,
+    # even after a grant to HOME. Restore only this run and shared transcripts.
+    state_aliases = set()
+    if os.environ.get('A4A_STATE'):
+        state_aliases = privacy.aliases(Path(os.environ['A4A_STATE']), home, Path.cwd())
+        for path in sorted(state_aliases):
+            args += ['--tmpfs', str(path)]
+    args += ['--bind', str(control), str(control)]
     # The shared store is a sibling of the private run directory, under RO home.
     sessions = control / 'sessions'
     if sessions.exists():
         shared = str(sessions.resolve())
         args += ['--bind', shared, shared]
-    for path in grants:
-        args += ['--bind', str(path), str(path)]
+    for path in sorted(state_aliases):
+        args += ['--remount-ro', str(path)]
     args += privacy.mount_args(blocked, home, Path.cwd())
     args += credential_args(control, home)
     # The real socket is reachable through home aliases: hide both after grants.

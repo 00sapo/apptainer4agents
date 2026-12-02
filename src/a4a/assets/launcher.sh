@@ -80,7 +80,7 @@ case $ACTION in build|run|shell) ;; *) die "unknown command: $ACTION";; esac
 [[ $WRITABLE == yes || $WRITABLE == no ]] || die 'WRITABLE must be yes or no'
 [[ $EUID != 0 ]] || die 'run as a regular user, without sudo'
 mkdir -p -- "$STATE"
-STATE=$(cd -- "$STATE" && pwd)
+STATE=$(cd -- "$STATE" && pwd -P)
 IMAGE=$STATE/rootfs
 # Prefer the local runtime; build installs it if no host runtime is available.
 export PATH="$STATE/runtime/bin:$PATH"
@@ -118,14 +118,13 @@ args=(exec --cleanenv --contain --no-mount hostfs,cwd --home "$HOST_HOME:/home/a
 [[ $WRITABLE == no ]] || args+=(--writable)
 [[ $ROOT == no ]] || args+=(--fakeroot)
 [[ -d $PROJECT ]] || die "project directory not found: $PROJECT"
-PROJECT=$(cd -- "$PROJECT" && pwd)
-# Do not expose container home and rootfs through the project mount.
+PROJECT=$(cd -- "$PROJECT" && pwd -P)
 [[ $PROJECT != / ]] || die 'do not share the host root as a project'
-[[ $STATE != "$PROJECT" && $STATE != "$PROJECT/"* ]] || die 'state must be outside the project'
+[[ $PROJECT != "$STATE" && $PROJECT != "$STATE/"* ]] || die 'project must be outside the state directory'
 args+=(--bind "$PROJECT:/workspace" --pwd "$PROJECT")
 # Same-path state is readable by host Ovis.
 mkdir -p "$STATE/pi" "$IMAGE$STATE/pi"
-args+=(--bind "$STATE/pi:$STATE/pi" --env "A4A_PI_STATE=$STATE/pi" --env "A4A_HOST_HOME=$HOST_HOME")
+args+=(--bind "$STATE/pi:$STATE/pi" --env "A4A_PI_STATE=$STATE/pi" --env "A4A_STATE=$STATE" --env "A4A_HOST_HOME=$HOST_HOME")
 # Forward individual sockets, never the host runtime directory. Fixed targets
 # survive Apptainer --writable; Bubblewrap rebinds them after hiding /tmp.
 if [[ $FORWARD_SSH == yes ]]; then
