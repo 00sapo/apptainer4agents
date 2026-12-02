@@ -65,7 +65,7 @@ a4a shell                     # Unrestricted shell: writes affect real files
 
 ### Installation
 
-Prepare a Debian/Ubuntu PC:
+Dependencies:
 
 ```sh
 sudo apt-get update
@@ -75,26 +75,30 @@ sudo apt-get install -y bash python3 curl ca-certificates tar bzip2
 sudo apt-get install -y uidmap fakeroot
 ```
 
+Then install `apptainer4agents` from PyPI:
+```
+pipx install apptainer4agents
+```
+
 Install herdr and Ovis **on the host**, using their own installation guides.
 Keep their pi integrations in your usual `~/.pi/agent` configuration; the wrapper
 reuses installed extensions read-only. It does not install or configure Ovis.
 
-Install with `pipx install apptainer4agents` (Python 3.11 or newer). The first
+The first
 `a4a` run creates `~/.config/apptainer4agents/config.toml` (or under
 `XDG_CONFIG_HOME`) without replacing existing settings. Edit that file for GPU,
 display and storage defaults, then run `a4a build`. It holds plain values, never
-commands. Only `config.toml` is supported; translate any old `config.sh` settings
-manually. Existing container state is not moved on upgrade. Launcher and wrapper
-code comes from the installed package, not saved config-directory copies.
-Old implementation copies are ignored and are not deleted automatically.
-The build downloads local Apptainer if missing and installs pi, omp and Bubblewrap.
-It does not install herdr or herdr-app in new containers.
+commands. The build downloads local Apptainer if missing and installs pi, Bubblewrap, and all the
+needed dependencies.
 
-If fakeroot fails, ensure your account has at least 65,536 subordinate IDs in
+If you want to use an editable root and fakeroot fails, ensure your account has at least 65,536 subordinate IDs in
 both `/etc/subuid` and `/etc/subgid`, and user namespaces are enabled.
 See [Apptainer setup](https://apptainer.org/docs/admin/latest/user_namespace.html#fakeroot-feature).
 
 ### Usage
+
+The tool can be used out of the box and has sane defaults. The following gives a broad overview of
+the available options and settings.
 
 Pi knows about two permission tools:
 
