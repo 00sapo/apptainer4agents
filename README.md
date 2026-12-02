@@ -9,19 +9,17 @@
 
 # a4a — sandboxed pi, inside your usual terminal
 
-`apptainer4agents` is a minimal, KISS tool to sandbox the [pi.dev](https://pi.dev) AI harness. Consisting of about 800 lines of code, it
-is meant to rely on existing well-tested tools for the heavy work, namely Apptainer,
+`apptainer4agents` is a minimal, KISS tool to sandbox the [pi.dev](https://pi.dev) AI harness. Consisting of about 1K lines of code, it
+is meant to rely on existing well-tested tools for the heavy work, namely **Apptainer**,
 a containerization solution
-that is [super-efficient for CPU-heavy tasks](https://github.com/00sapo/Container-benchmarks) and Bubblewrap, the container behind Flatpak and Anthropic's sandbox. 
+that is [super-efficient for CPU-heavy tasks](https://github.com/00sapo/Container-benchmarks), **Bubblewrap**, the container behind Flatpak and Anthropic's sandbox, and **Gitleaks**, a scanner of sensible credentials inside files.
 
 The core principle is to offer a starting tool that is adaptable, forkable, and modifiable.
 
 ## Why
 
-Keep herdr and Ovis on your PC. Run pi inside Apptainer, allow agents to install and configure their
-own OS, control what they can read and write. Approve access only to directories pi needs to change.
-
-All with ~800 lines of code.
+Existing sandboxing solutions are poor, complicated, and never suit your use-case. apptainer4agents
+is proof of concepts that can be easily forked and be adapted to your tool stack.
 
 ## FAQ
 
