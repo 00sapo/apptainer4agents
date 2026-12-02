@@ -113,24 +113,29 @@ class PrivacyTests(unittest.TestCase):
             self.skipTest('fdfind not installed')
         with tempfile.TemporaryDirectory() as d:
             home = Path(d)
-            names = ['.env', '.env.local', 'settings.json', 'config.toml',
-                     'config.yaml', 'config.yml', 'app.ini', 'app.conf',
-                     'TOKEN', 'credentials', 'private.key', 'id_ed25519']
+            names = ['.env', '.env.local', 'env-production', 'TOKEN',
+                     'credentials', 'app.secret.json', 'api-token.txt',
+                     'private.key', 'certificate.pem', 'bundle.p12', 'bundle.pfx',
+                     'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519']
             for name in names:
                 (home / name).write_text('test')
             (home / '.gitignore').write_text('*')
-            (home / 'unrelated.txt').write_text('test')
-            (home / 'large.json').write_bytes(b'x' * 500_000)
+            for name in ['unrelated.txt', 'settings.json', 'config.toml',
+                         'config.yaml', 'config.yml', 'app.ini', 'app.conf',
+                         'id_rsa.pub', 'id_ed25519.pub',
+                         'tokenizer.json', 'mysecret.txt']:
+                (home / name).write_text('test')
+            (home / 'large.key').write_bytes(b'x' * 500_000)
             (home / 'linked.env').symlink_to(home / '.env')
             directory = home
             for depth in range(1, 8):
                 directory /= str(depth)
                 directory.mkdir()
-            (home / '1/2/3/4/5/6/config.json').write_text('test')
-            (directory / 'config.json').write_text('test')
+            (home / '1/2/3/4/5/6/credentials.json').write_text('test')
+            (directory / 'credentials.json').write_text('test')
             self.assertEqual(set(privacy.scan_candidates(home)),
                              {home / n for n in names} |
-                             {home / '1/2/3/4/5/6/config.json'})
+                             {home / '1/2/3/4/5/6/credentials.json'})
 
     def test_no_candidates_skips_gitleaks(self):
         with tempfile.TemporaryDirectory() as d:
@@ -145,5 +150,5 @@ class PrivacyTests(unittest.TestCase):
             self.skipTest('Gitleaks not installed')
         with tempfile.TemporaryDirectory() as d:
             home = Path(d)
-            (home / 'test.env').write_text('STRIPE_API_KEY=sk_live_' + 'aB3dE6fG9hJ2kL5mN8pQ1rS4' + '\n')
-            self.assertEqual(privacy.scan_home(home), {home / 'test.env'})
+            (home / '.env.test').write_text('STRIPE_API_KEY=sk_live_' + 'aB3dE6fG9hJ2kL5mN8pQ1rS4' + '\n')
+            self.assertEqual(privacy.scan_home(home), {home / '.env.test'})

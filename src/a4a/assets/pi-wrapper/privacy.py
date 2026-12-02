@@ -28,8 +28,9 @@ MAX_BYTES = 500_000
 # Match basenames, not directory names. Case-insensitive to include TOKEN, etc.
 SCAN_PATTERN = (
     r'(^|[._-])(credentials?|secrets?|tokens?|passwords?)([._-]|$)'
-    r'|^\.?env([._-].*)?$|^id_(rsa|dsa|ecdsa|ed25519)(\.pub)?$'
-    r'|\.(json|toml|ya?ml|ini|conf|env|pem|key|p12|pfx)$'
+    r'|^\.?env([._-].*)?$'
+    r'|^id_(rsa|dsa|ecdsa|ed25519)$'
+    r'|\.(pem|key|p12|pfx)$'
 )
 
 
