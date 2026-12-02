@@ -125,6 +125,8 @@ Approval is cooperative: it is not tamper-proof against hostile pi extensions.
 Options precede the command; pi arguments follow `--`.
 Host NVIDIA/AMD drivers are required for GPU access. A GPU selected during build
 is reused by plain `./a4a run`; the build does not install host drivers.
+Pi's Bubblewrap sandbox preserves GPU device nodes exposed by Apptainer
+(NVIDIA, DRM and AMD KFD), without sharing the whole `/dev` tree.
 
 The same values live in `config.toml` as `root`, `writable`, `gpu`, `gui`,
 `state`, and `extra` (extra Apptainer arguments). Command-line flags win.
