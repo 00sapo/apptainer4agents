@@ -173,19 +173,6 @@ a4a --gpg-agent run
 a4a --ssh-agent --gpg-agent run
 ```
 
-SSH requires a live host `SSH_AUTH_SOCK`. GPG requires host `gpgconf` and a running
-extra socket (`gpgconf --launch gpg-agent`). Only that restricted socket is
-forwarded, never the main GPG agent socket. Pi receives a private GPG home with
-copies of public keyrings; private keys are not copied. Keyboxd-only public-key
-stores are not yet supported. Handle any confirmation or pinentry prompts on the
-host. Forwarding is a socket bind through both sandboxes, not a per-operation
-approval proxy. Other credential files outside the blocklist and scan coverage may remain
-readable even when forwarding is off; this is not complete credential isolation.
-
-New images include OpenSSH and GnuPG clients. Existing images need those clients
-installed from an ordinary `a4a shell`. Only settings persist outside the package;
-the current package wrapper is mounted read-only into the container on launch.
-
 ## Internals
 
 `src/a4a/cli.py` validates `config.toml` and passes the values to
