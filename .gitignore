@@ -24,3 +24,4 @@ rootfs/
 dist/
 build/
 *.egg-info/
+uv.lock

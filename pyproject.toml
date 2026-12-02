@@ -18,3 +18,9 @@ package-dir = {"" = "src"}
 
 [tool.setuptools.package-data]
 a4a = ["assets/*", "assets/pi-wrapper/*"]
+
+[dependency-groups]
+dev = [
+    "build>=1.6.1",
+    "twine>=7.0.0",
+]
