@@ -14,6 +14,13 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import privacy
+import secrets
+
+
+def verify_request(data, key):
+    if data.pop('key', None) != key:
+        raise ValueError('Invalid request key')
+    return data
 
 
 def revoke(grants, path):
@@ -98,32 +105,10 @@ def advertise_supervisor(control):
 
 
 def credential_args(control, home):
-    """Forward only explicitly selected agent endpoints; never private GPG keys."""
-    # Use the same home path as project ancestry so Pi does not discover the
-    # same ~/.agents/skills twice through independent bind-mount aliases.
-    args = ['--setenv', 'HOME', str(home),
+    """Preserve user identity, without forwarding credential-agent sockets."""
+    return ['--setenv', 'HOME', str(home),
             '--setenv', 'GIT_CONFIG_GLOBAL', str(home / '.gitconfig'),
             '--unsetenv', 'GNUPGHOME', '--unsetenv', 'GPG_AGENT_INFO']
-    ssh = os.environ.get('A4A_SSH_AGENT_SOCKET')
-    if ssh:
-        args += ['--bind', ssh, '/run/a4a-ssh-agent', '--setenv', 'SSH_AUTH_SOCK', '/run/a4a-ssh-agent']
-    gpg = os.environ.get('A4A_GPG_AGENT_SOCKET')
-    if gpg:
-        private = control / 'gnupg'
-        private.mkdir(mode=0o700, exist_ok=True)
-        source = Path(os.environ.get('A4A_GPG_HOME', str(home / '.gnupg')))
-        # Public keyrings only. No private-keys-v1.d, agent config or keyboxd socket.
-        for name in ('pubring.kbx', 'pubring.gpg', 'trustdb.gpg'):
-            if (source / name).is_file() and not (private / name).exists():
-                shutil.copyfile(source / name, private / name)
-                (private / name).chmod(0o600)
-        # Short socket paths avoid AF_UNIX's length limit on deep project state.
-        target = '/run/a4a-gnupg'
-        endpoint = subprocess.check_output(['gpgconf', '--homedir', target, '--list-dirs', 'agent-socket'], text=True).strip()
-        args += ['--bind', str(private), target,
-                 '--dir', str(Path(endpoint).parent), '--bind', gpg, endpoint,
-                 '--setenv', 'GNUPGHOME', target]
-    return args
 
 
 def gpu_device_args(dev=Path('/dev')):
@@ -151,6 +136,9 @@ def command(real, options, control, grants, blocked=()):
             '--unsetenv', 'HERDR_SOCKET',
             '--setenv', 'HERDR_SOCKET_PATH', str(control / 'herdr.sock'), '--unsetenv', 'WAYLAND_DISPLAY',
             '--unsetenv', 'DISPLAY']
+    broker = os.environ.get('A4A_HOST_BROKER')
+    if broker:
+        args += ['--bind', broker, '/run/a4a-host', '--unsetenv', 'A4A_HOST_BROKER']
     # Restore GPU nodes after --dev replaces Apptainer's device tree.
     args += gpu_device_args()
     # The container root stays writable; real user data does not.
@@ -203,7 +191,7 @@ def resume_options(options, session):
     return result + ['--session', session]
 
 
-def run_child(args, request):
+def run_child(args, request, permission_key=None):
     """Stop from outside the sandbox, even if pi never exits voluntarily."""
     terminal = None
     try:
@@ -217,6 +205,12 @@ def run_child(args, request):
     try:
         while child.poll() is None:
             if request.is_file():
+                if permission_key:
+                    try:
+                        verify_request(json.loads(request.read_text()), permission_key)
+                    except (ValueError, KeyError, TypeError, OSError):
+                        request.unlink(missing_ok=True)
+                        continue
                 child.terminate()
                 try:
                     child.wait(timeout=5)
@@ -279,8 +273,19 @@ def main(state=None):
         bridge = herdr_bridge.start(endpoint, os.environ['HERDR_SOCKET_PATH'], os.environ['HERDR_PANE_ID'])
     print(f'pi agent directory: {control / "agent"}', file=sys.stderr)
     print(f'pi session directory: {control / "agent/sessions"}', file=sys.stderr)
+    broker = os.environ.get('A4A_HOST_BROKER')
+    host_key = None
+    if broker:
+        bootstrap = Path(broker) / 'key'
+        host_key = bootstrap.read_text()
+        bootstrap.unlink()
     while True:
-        result = run_child(command('/usr/local/bin/pi-real', options, control, grants, blocked), control / 'request.json')
+        permission_key = secrets.token_hex(32)
+        startup = control / 'startup-key.json'
+        startup.write_text(json.dumps({'permission': permission_key, 'host': host_key}))
+        startup.chmod(0o600)
+        result = run_child(command('/usr/local/bin/pi-real', options, control, grants, blocked), control / 'request.json', permission_key)
+        startup.unlink(missing_ok=True)
         request = control / 'request.json'
         if not request.is_file():
             if bridge:
@@ -289,10 +294,10 @@ def main(state=None):
             lock.close()
             return result
         try:
-            data = json.loads(request.read_text()[:8192])
+            data = verify_request(json.loads(request.read_text()), permission_key)
             reason = reason_from(data)
             path = validate(data['directory'], roots)
-        except (ValueError, KeyError, OSError) as exc:
+        except (ValueError, KeyError, TypeError, OSError) as exc:
             print(f'Invalid write request: {exc}', file=sys.stderr)
             request.unlink(missing_ok=True)
             continue

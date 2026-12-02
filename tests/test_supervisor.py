@@ -48,6 +48,20 @@ class SupervisorTests(unittest.TestCase):
         self.assertNotIn(['--dev-bind', '/dev', '/dev'],
                          [args[i:i+3] for i in range(len(args)-2)])
 
+    def test_unsigned_request_does_not_stop_child(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as d:
+            request = Path(d) / 'request.json'
+            code = 'import pathlib,time; pathlib.Path(%r).write_text("{}"); time.sleep(.2)' % str(request)
+            self.assertEqual(self.g.run_child([sys.executable, '-c', code], request, 'secret'), 0)
+            self.assertFalse(request.exists())
+
+    def test_host_broker_restored_in_private_run(self):
+        with patch.dict(self.g.os.environ, {'A4A_HOST_BROKER': '/tmp/a4a-host-broker'}):
+            args = self.g.command('/real/pi', [], Path('/control'), [])
+        self.assertIn(['--bind', '/tmp/a4a-host-broker', '/run/a4a-host'],
+                      [args[i:i+3] for i in range(len(args)-2)])
+
     def test_external_stop(self):
         with tempfile.TemporaryDirectory() as d:
             request = Path(d) / 'request.json'
@@ -73,10 +87,11 @@ class SupervisorTests(unittest.TestCase):
                 directory = Path(d) / 'project'
                 directory.mkdir()
                 calls = []
-                def child(args, request):
+                def child(args, request, permission_key=None):
                     calls.append(args)
                     if len(calls) == 1:
-                        request.write_text(json.dumps({'directory': str(directory),
+                        key = json.loads((request.parent / 'startup-key.json').read_text())['permission']
+                        request.write_text(json.dumps({'directory': str(directory), 'key': key,
                             'reason': 'Run tests', 'approved': allowed, 'session': '/run/a4a-pi/sessions/saved.jsonl'}))
                     return 0
                 original_open = open

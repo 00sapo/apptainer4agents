@@ -8,8 +8,6 @@ ROOT=${A4A_ROOT:-yes}
 WRITABLE=${A4A_WRITABLE:-yes}
 GPU=${A4A_GPU:-nvidia}
 GUI=${A4A_GUI:-auto}
-FORWARD_SSH=no
-FORWARD_GPG=no
 STATE=${A4A_STATE:-${XDG_DATA_HOME:-$HOME/.local/share}/apptainer4agents}
 EXTRA=()
 if [[ -n ${A4A_EXTRA:-} ]]; then
@@ -26,8 +24,6 @@ Commands:
   shell              Open Bash
 
 Options (before the command):
-  --ssh-agent        Forward the host SSH agent (authentication authority)
-  --gpg-agent        Forward the host GPG extra socket (sign/decrypt authority)
   --no-scan          Skip secret scanning for this launch; keep the blocklist
   --no-root          Disable fakeroot (enabled by default)
   --state DIR        Persistent environment location
@@ -60,8 +56,6 @@ while (($#)); do
                 --state) STATE=$2;; --project) PROJECT=$2;;
                 --gpu) GPU=$2; GPU_OVERRIDE=yes;; --gui) GUI=$2;;
             esac; shift 2;;
-        --ssh-agent) FORWARD_SSH=yes; shift;;
-        --gpg-agent) FORWARD_GPG=yes; shift;;
         --no-scan) A4A_SECRET_SCAN=no; shift;;
         --no-root) ROOT=no; shift;;
         --read-only) WRITABLE=no; shift;;
@@ -108,7 +102,7 @@ HOST_HOME=$(cd -- "$HOME" && pwd -P)
 [[ $HOST_HOME != / ]] || die 'HOME must not be the host root'
 mkdir -p -- "$IMAGE$HOST_HOME"
 # Mount targets must exist when using --writable.
-mkdir -p "$STATE/tmp/.X11-unix" "$STATE/var-tmp"
+mkdir -p "$STATE/tmp/.X11-unix" "$STATE/tmp/a4a-host-broker" "$STATE/var-tmp"
 chmod 1777 "$STATE/tmp" "$STATE/var-tmp"
 touch "$STATE/tmp/a4a-wayland" "$STATE/tmp/a4a-xauthority"
 args=(exec --cleanenv --contain --no-mount hostfs,cwd --home "$HOST_HOME:/home/agent"
@@ -125,24 +119,6 @@ args+=(--bind "$PROJECT:/workspace" --pwd "$PROJECT")
 # Same-path state is readable by host Ovis.
 mkdir -p "$STATE/pi" "$IMAGE$STATE/pi"
 args+=(--bind "$STATE/pi:$STATE/pi" --env "A4A_PI_STATE=$STATE/pi" --env "A4A_STATE=$STATE" --env "A4A_HOST_HOME=$HOST_HOME")
-# Forward individual sockets, never the host runtime directory. Fixed targets
-# survive Apptainer --writable; Bubblewrap rebinds them after hiding /tmp.
-if [[ $FORWARD_SSH == yes ]]; then
-    [[ -n ${SSH_AUTH_SOCK:-} && -S $SSH_AUTH_SOCK ]] || die '--ssh-agent requires a live SSH_AUTH_SOCK'
-    touch "$STATE/tmp/a4a-ssh-agent"
-    args+=(--bind "$SSH_AUTH_SOCK:/tmp/a4a-ssh-agent" --env A4A_SSH_AGENT_SOCKET=/tmp/a4a-ssh-agent)
-fi
-if [[ $FORWARD_GPG == yes ]]; then
-    command -v gpgconf >/dev/null || die '--gpg-agent requires host gpgconf'
-    gpg_home=$(gpgconf --list-dirs homedir)
-    gpg_socket=$(gpgconf --list-dirs agent-extra-socket)
-    [[ -S $gpg_socket ]] || die '--gpg-agent requires a running GPG extra socket (start it with gpgconf --launch gpg-agent)'
-    [[ -d $gpg_home ]] || die 'GPG home directory not found'
-    mkdir -p "$IMAGE$gpg_home"
-    touch "$STATE/tmp/a4a-gpg-agent"
-    args+=(--bind "$gpg_socket:/tmp/a4a-gpg-agent" --bind "$gpg_home:$gpg_home:ro"
-        --env A4A_GPG_AGENT_SOCKET=/tmp/a4a-gpg-agent --env "A4A_GPG_HOME=$gpg_home")
-fi
 args+=(--env "A4A_DENIED_HOME_PATHS=${A4A_DENIED_HOME_PATHS:-[]}" --env "A4A_SECRET_SCAN=${A4A_SECRET_SCAN:-yes}")
 for name in HERDR_ENV HERDR_PANE_ID HERDR_TAB_ID HERDR_WORKSPACE_ID HERDR_SOCKET_PATH TERM_PROGRAM; do
     [[ -z ${!name:-} ]] || args+=(--env "$name=${!name}")
@@ -187,5 +163,9 @@ if [[ $ACTION == shell ]]; then
 else
     # Package data may not retain executable permissions.
     set -- /usr/bin/python3 /opt/a4a/pi-wrapper/guard.py "$@"
+fi
+if [[ $ACTION == run ]]; then
+    exec "${A4A_HOST_PYTHON:-python3}" "$BASE/pi-wrapper/host.py" \
+        apptainer "${args[@]}" "${EXTRA[@]}" "$IMAGE" "$@"
 fi
 exec apptainer "${args[@]}" "${EXTRA[@]}" "$IMAGE" "$@"

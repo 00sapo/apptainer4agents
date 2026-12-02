@@ -160,18 +160,35 @@ Before Pi starts, we use Gitleaks to search for potentially sensible files in yo
 skip that step with `--no-scan`, which will cause the tool to rely only on a list  of known sensible
 directories.
 
-## User credentials and agent forwarding
+## Host commands and credentials
 
-Pi can authenticate through SSH, or sign and
-decrypt through GPG by forwarding the host's gpg-agent and ssh-agent.
+With `a4a run`, Pi can call `forward_host` when it needs credentials or a
+host-only program. You approve each new executable name in Pi's confirmation
+dialog. Approval covers **all arguments until this a4a run exits**, including
+Pi restarts for directory permissions. A new run starts with an empty allow-list.
 
-Forwarding is off by default. Enable it before the command:
+Host commands bypass the sandbox's read-only mounts and privacy masks. They run
+with your host identity, environment and credentials. Hooks and helper programs
+can run too. Authorizing a shell or interpreter allows general host execution.
+Choose names accordingly; command output enters the model's context.
 
-```sh
-a4a --ssh-agent run
-a4a --gpg-agent run
-a4a --ssh-agent --gpg-agent run
-```
+For example, Pi can request:
+`{"command":"git","args":["fetch"],"reason":"Fetch using host credentials"}`.
+Arguments are passed directly, without an implicit shell. The tool returns
+stdout, stderr and the exit code while Pi and Bubblewrap remain running.
+Commands have no stdin/terminal; the default timeout is 60 seconds
+(maximum 3,600). Host pinentry dialogs must be handled by you.
+
+SSH/GPG agent forwarding and the `--ssh-agent` / `--gpg-agent` options are
+removed. Host commands use your existing host agents instead. GPU support is
+unchanged. Pi launched through `a4a shell` has no host-command broker.
+
+The extension reads a startup key, deletes the file, and includes the key in
+requests. The host checks it before forwarding a command. Directory permission
+requests require a key too. This is best-effort protection against accidental or
+unsigned requests, **not containment of malicious code** in the writable
+container. Reloading the extension after it consumes the key requires restarting
+Pi; no key is saved in conversation history.
 
 ## Internals
 

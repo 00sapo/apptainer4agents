@@ -93,30 +93,11 @@ class CLIArgs(unittest.TestCase):
         self.assertIn('ln -s /usr/bin/fdfind /usr/local/bin/fd', recipe)
         self.assertIn('    fd --version', recipe)
 
-    def test_agent_forwarding_is_explicit(self):
-        import socket
-        with socket.socket(socket.AF_UNIX) as agent:
-            endpoint = self.base / 'ssh-agent.sock'
-            agent.bind(str(endpoint))
-            args = self.argv('--ssh-agent', 'run', env={'SSH_AUTH_SOCK': str(endpoint)})
-            self.assertIn(f'{endpoint}:/tmp/a4a-ssh-agent', args)
-            self.assertIn('A4A_SSH_AGENT_SOCKET=/tmp/a4a-ssh-agent', args)
-            args = self.argv('run', env={'SSH_AUTH_SOCK': str(endpoint)})
-            self.assertNotIn(f'{endpoint}:/tmp/a4a-ssh-agent', args)
-
-    def test_gpg_forwards_extra_socket_only(self):
-        import socket
-        with socket.socket(socket.AF_UNIX) as agent:
-            endpoint = self.base / 'gpg-extra.sock'
-            agent.bind(str(endpoint))
-            tools = self.state / 'runtime/bin'
-            probe = tools / 'gpgconf'
-            probe.write_text('#!/bin/sh\ncase "$2" in\n homedir) printf "%s\\n" "$TEST_GPG_HOME";;\n agent-extra-socket) printf "%s\\n" "$TEST_GPG_SOCKET";;\nesac\n')
-            probe.chmod(0o755)
-            args = self.argv('--gpg-agent', 'run', env={'TEST_GPG_HOME': str(self.base), 'TEST_GPG_SOCKET': str(endpoint)})
-            self.assertIn(f'{endpoint}:/tmp/a4a-gpg-agent', args)
-            self.assertIn('A4A_GPG_AGENT_SOCKET=/tmp/a4a-gpg-agent', args)
-            self.assertIn(f'A4A_GPG_HOME={self.base}', args)
+    def test_agent_forwarding_removed(self):
+        for option in ('--ssh-agent', '--gpg-agent'):
+            result = self.run_cli(option, 'run')
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('unknown option', result.stderr)
 
     def test_privacy_config_is_forwarded(self):
         args = self.argv('run', settings='denied_home_paths = ["private", ".config/secrets"]\nsecret_scan = false\n')

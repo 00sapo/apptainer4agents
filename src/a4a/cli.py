@@ -46,7 +46,7 @@ def main():
     try:
         target = install()
         settings = config.load(target / 'config.toml')
-        env = dict(os.environ, **environment(settings), A4A_ASSETS=str(ASSETS))
+        env = dict(os.environ, **environment(settings), A4A_ASSETS=str(ASSETS), A4A_HOST_PYTHON=sys.executable)
         # exec keeps signals and the exit code; the launcher ends with exec.
         os.execvpe('bash', ['bash', str(ASSETS / 'launcher.sh'), *sys.argv[1:]], env)
     except Failure as error:
