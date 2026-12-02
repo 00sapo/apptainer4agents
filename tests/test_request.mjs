@@ -54,6 +54,10 @@ assert.match(prompt.systemPrompt, /root filesystem is writable/);
 assert.match(prompt.systemPrompt, /install packages/);
 assert.match(prompt.systemPrompt, /request_write_access/);
 assert.match(prompt.systemPrompt, /revoke_write_access/);
+assert.match(prompt.systemPrompt, /never \/root's identity/);
+assert.match(prompt.systemPrompt, /host user's UID/);
+assert.match(prompt.systemPrompt, /--ssh-agent/);
+assert.match(prompt.systemPrompt, /preserve GNUPGHOME/);
 
 // Empty, missing, and non-string reasons fail without a prompt or request.
 for (const reason of [undefined, null, '', '  \n\t', 42]) {
