@@ -8,6 +8,8 @@ ROOT=${A4A_ROOT:-yes}
 WRITABLE=${A4A_WRITABLE:-yes}
 GPU=${A4A_GPU:-nvidia}
 GUI=${A4A_GUI:-auto}
+FORWARD_SSH=no
+FORWARD_GPG=no
 STATE=${A4A_STATE:-${XDG_DATA_HOME:-$HOME/.local/share}/apptainer4agents}
 EXTRA=()
 if [[ -n ${A4A_EXTRA:-} ]]; then
@@ -24,6 +26,8 @@ Commands:
   shell              Open Bash
 
 Options (before the command):
+  --ssh-agent        Forward the host SSH agent (authentication authority)
+  --gpg-agent        Forward the host GPG extra socket (sign/decrypt authority)
   --no-root          Disable fakeroot (enabled by default)
   --state DIR        Persistent environment location
   --project DIR      Project directory (default: current directory)
@@ -55,6 +59,8 @@ while (($#)); do
                 --state) STATE=$2;; --project) PROJECT=$2;;
                 --gpu) GPU=$2; GPU_OVERRIDE=yes;; --gui) GUI=$2;;
             esac; shift 2;;
+        --ssh-agent) FORWARD_SSH=yes; shift;;
+        --gpg-agent) FORWARD_GPG=yes; shift;;
         --no-root) ROOT=no; shift;;
         --read-only) WRITABLE=no; shift;;
         --writable) WRITABLE=yes; shift;;
@@ -117,6 +123,24 @@ args+=(--bind "$PROJECT:/workspace" --pwd "$PROJECT")
 # Same-path state is readable by host Ovis.
 mkdir -p "$STATE/pi" "$IMAGE$STATE/pi"
 args+=(--bind "$STATE/pi:$STATE/pi" --env "A4A_PI_STATE=$STATE/pi" --env "A4A_HOST_HOME=$HOST_HOME")
+# Forward individual sockets, never the host runtime directory. Fixed targets
+# survive Apptainer --writable; Bubblewrap rebinds them after hiding /tmp.
+if [[ $FORWARD_SSH == yes ]]; then
+    [[ -n ${SSH_AUTH_SOCK:-} && -S $SSH_AUTH_SOCK ]] || die '--ssh-agent requires a live SSH_AUTH_SOCK'
+    touch "$STATE/tmp/a4a-ssh-agent"
+    args+=(--bind "$SSH_AUTH_SOCK:/tmp/a4a-ssh-agent" --env A4A_SSH_AGENT_SOCKET=/tmp/a4a-ssh-agent)
+fi
+if [[ $FORWARD_GPG == yes ]]; then
+    command -v gpgconf >/dev/null || die '--gpg-agent requires host gpgconf'
+    gpg_home=$(gpgconf --list-dirs homedir)
+    gpg_socket=$(gpgconf --list-dirs agent-extra-socket)
+    [[ -S $gpg_socket ]] || die '--gpg-agent requires a running GPG extra socket (start it with gpgconf --launch gpg-agent)'
+    [[ -d $gpg_home ]] || die 'GPG home directory not found'
+    mkdir -p "$IMAGE$gpg_home"
+    touch "$STATE/tmp/a4a-gpg-agent"
+    args+=(--bind "$gpg_socket:/tmp/a4a-gpg-agent" --bind "$gpg_home:$gpg_home:ro"
+        --env A4A_GPG_AGENT_SOCKET=/tmp/a4a-gpg-agent --env "A4A_GPG_HOME=$gpg_home")
+fi
 for name in HERDR_ENV HERDR_PANE_ID HERDR_TAB_ID HERDR_WORKSPACE_ID HERDR_SOCKET_PATH TERM_PROGRAM; do
     [[ -z ${!name:-} ]] || args+=(--env "$name=${!name}")
 done
