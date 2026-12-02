@@ -30,12 +30,6 @@ class SupervisorTests(unittest.TestCase):
         self.assertEqual(self.g.resume_options(['-c', '--model', 'test'], '/saved.jsonl'),
                          ['--model', 'test', '--session', '/saved.jsonl'])
 
-    def test_printed_resume_flags(self):
-        self.assertEqual(self.g.normalize_options(['--agent-dir', '/run/a4a-pi/agent',
-                         '--session-dir', '/run/a4a-pi', '--session', 'id']), ['--session', 'id'])
-        with self.assertRaises(ValueError):
-            self.g.normalize_options(['--agent-dir', '/home/agent/.pi/agent'])
-
     def test_approval_and_denial_restart_flow(self):
         for answer, allowed in [('yes\n', True), ('no\n', False)]:
             with self.subTest(answer=answer), tempfile.TemporaryDirectory() as d:

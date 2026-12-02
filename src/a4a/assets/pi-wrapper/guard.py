@@ -159,28 +159,6 @@ def command(real, options, control, grants, blocked=(), reads=()):
     return args + ['--', real, '-e', '/opt/a4a/pi-wrapper/request.ts', *options]
 
 
-def normalize_options(options):
-    # Pi prints these sandbox paths in its resume hint. Keep storage private.
-    result = []
-    i = 0
-    while i < len(options):
-        arg = options[i]
-        if arg == '--':
-            result.extend(options[i:])
-            break
-        key = arg.split('=')[0]
-        if key in ('--agent-dir', '--session-dir'):
-            value = arg.split('=', 1)[1] if '=' in arg else options[i + 1]
-            expected = '/run/a4a-pi/agent' if key == '--agent-dir' else '/run/a4a-pi'
-            if value not in (expected, expected + '/sessions'):
-                raise ValueError(f'{key} must use private wrapper storage: {expected}')
-            i += 1 if '=' in arg else 2
-            continue
-        result.append(arg)
-        i += 1
-    return result
-
-
 def resume_options(options, session):
     result = []
     i = 0
@@ -234,10 +212,9 @@ def run_child(args, request):
 def main(state=None):
     if not shutil.which('bwrap'):
         sys.exit('pi: Bubblewrap is required; refusing unrestricted launch')
-    try:
-        options = normalize_options(sys.argv[1:])
-    except (ValueError, IndexError) as exc:
-        sys.exit(f'pi: {exc}')
+    options = sys.argv[1:]
+    if any(arg.split('=')[0] in ('--agent-dir', '--session-dir') for arg in options):
+        sys.exit('pi: agent and session directories are managed by a4a')
     roots = [Path.home().resolve(), Path.cwd().resolve()]
     grants = []
     reads = []
@@ -308,7 +285,7 @@ def main(state=None):
             continue
         request.unlink()
         session = data.get('session')
-        if not isinstance(session, str) or not session.endswith('.jsonl') or '..' in Path(session).parts or not any(session.startswith(prefix) for prefix in ('/run/a4a-pi/sessions/', str(control / 'sessions') + '/', str(control / 'agent/sessions') + '/', str(project / 'sessions') + '/', str(project / 'agent/sessions') + '/')):
+        if not isinstance(session, str) or not session.endswith('.jsonl') or '..' in Path(session).parts or not any(session.startswith(prefix) for prefix in ('/run/a4a-pi/sessions/', str(control / 'sessions') + '/', str(control / 'agent/sessions') + '/', str(project / 'sessions') + '/')):
             lock.close()
             sys.exit('pi: cannot safely resume: invalid session path in request')
         options = resume_options(options, session)
