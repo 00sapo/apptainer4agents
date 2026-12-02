@@ -10,7 +10,7 @@ class HostIntegration(unittest.TestCase):
     def test_run_targets_pi_and_advertises_host_state(self):
         root = Path(__file__).resolve().parents[1]
         text = (root / 'src/a4a/assets/launcher.sh').read_text()
-        self.assertIn('set -- pi "$@"', text)
+        self.assertIn('set -- /usr/bin/python3 /opt/a4a/pi-wrapper/guard.py "$@"', text)
         self.assertIn('A4A_PI_STATE', text)
         self.assertNotIn('"$HERDR" "$@"', text)
 

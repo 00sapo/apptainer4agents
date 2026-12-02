@@ -3,6 +3,8 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import stat
+import sys
 import tempfile
 
 DENIED_HOME_PATHS: tuple[str, ...] = (
@@ -23,6 +25,12 @@ DENIED_HOME_PATHS: tuple[str, ...] = (
     '.cache/huggingface/stored_tokens',
 )
 MAX_BYTES = 500_000
+# Match basenames, not directory names. Case-insensitive to include TOKEN, etc.
+SCAN_PATTERN = (
+    r'(^|[._-])(credentials?|secrets?|tokens?|passwords?)([._-]|$)'
+    r'|^\.?env([._-].*)?$|^id_(rsa|dsa|ecdsa|ed25519)(\.pub)?$'
+    r'|\.(json|toml|ya?ml|ini|conf|env|pem|key|p12|pfx)$'
+)
 
 
 def denied_paths(home, additions):
@@ -38,16 +46,57 @@ def denied_paths(home, additions):
     return paths
 
 
+def scan_candidates(home):
+    """Let fd traverse metadata; never walk or read unrelated files in Python."""
+    # fd counts files as a level: depth 7 includes files six directories below home.
+    result = subprocess.run(
+        ['fdfind', '--unrestricted', '--ignore-case', '--type', 'f',
+         '--max-depth', '7', '--one-file-system', '--size', '-499999b',
+         '--absolute-path', '--print0', '--color', 'never', SCAN_PATTERN, str(home)],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if result.returncode:
+        raise ValueError('fd candidate search failed; Pi was not started')
+    return [Path(os.fsdecode(path)) for path in result.stdout.split(b'\0') if path]
+
+
 def scan_home(home):
-    """One offline scan; keep only small-file paths, discard the redacted report."""
+    """One scan of fd-selected files; discard temporary copies and report."""
     with tempfile.TemporaryDirectory(prefix='a4a-secret-scan-') as tmp:
         root = Path(tmp)
         report = root / 'report.json'
+        source = root / 'selected'
+        source.mkdir()
+        selected = {}
+        skipped = 0
+        for path in scan_candidates(home):
+            if not path.is_relative_to(home) or '..' in path.parts:
+                raise ValueError('Invalid fd candidate path')
+            try:
+                fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                with os.fdopen(fd, 'rb') as stream:
+                    info = os.fstat(stream.fileno())
+                    if not stat.S_ISREG(info.st_mode) or info.st_size >= MAX_BYTES:
+                        continue
+                    data = stream.read(MAX_BYTES)
+            except (PermissionError, FileNotFoundError):
+                skipped += 1
+                continue
+            if len(data) >= MAX_BYTES:
+                continue
+            dest = source / path.relative_to(home)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(data)
+            selected[dest] = path
+        if skipped:
+            print(f'Privacy: skipped {skipped} unreadable or vanished scan candidates.',
+                  file=sys.stderr)
+        if not selected:
+            return set()
         # Built-in rules only; don't load .gitleaks.toml or .gitleaksignore from home.
         env = {k: v for k, v in os.environ.items() if not k.startswith('GITLEAKS_')}
         config = root / 'rules.toml'
         config.write_text('[extend]\nuseDefault = true\n')
-        result = subprocess.run(['gitleaks', 'detect', '--no-git', '--source', str(home), '--max-target-megabytes', '1', '--config', str(config),
+        result = subprocess.run(['gitleaks', 'detect', '--no-git', '--source', str(source), '--max-target-megabytes', '1', '--config', str(config),
                                  '--no-banner',
                                  '--redact', '--exit-code', '0', '--report-format', 'json',
                                  '--report-path', str(report)], cwd=root, env=env,
@@ -57,11 +106,10 @@ def scan_home(home):
         found = set()
         for finding in json.loads(report.read_text()):
             path = Path(finding['File'])
-            path = path if path.is_absolute() else home / path
-            if not path.is_relative_to(home) or '..' in path.parts:
+            path = path if path.is_absolute() else source / path
+            if path not in selected or '..' in path.parts:
                 raise ValueError('Invalid Gitleaks report path')
-            if path.is_file() and path.stat().st_size < MAX_BYTES:
-                found.add(path)
+            found.add(selected[path])
         return found
 
 

@@ -43,20 +43,101 @@ class PrivacyTests(unittest.TestCase):
             (home / 'text').write_text('secret')
             (home / 'large').write_bytes(b'x' * 500_000)
             def run(args, **kwargs):
-                self.assertIn(str(home), args)
+                source = Path(args[args.index('--source') + 1])
+                self.assertEqual([p.name for p in source.iterdir()], ['text'])
                 self.assertIn('--no-git', args)
                 self.assertIn('--max-target-megabytes', args)
                 self.assertNotEqual(kwargs['cwd'], home)
                 self.assertNotIn('GITLEAKS_CONFIG', kwargs['env'])
-                Path(args[-1]).write_text(json.dumps([{'File': str(home / name)} for name in ('text', 'large')]))
+                Path(args[-1]).write_text(json.dumps([{'File': str(source / 'text')}]))
                 return type('Result', (), {'returncode': 0})()
-            with patch.object(privacy.subprocess, 'run', side_effect=run):
+            with patch.object(privacy, 'scan_candidates', return_value=[home / 'text', home / 'large']), \
+                    patch.object(privacy.subprocess, 'run', side_effect=run):
                 self.assertEqual(privacy.scan_home(home), {home / 'text'})
+
+    def test_unreadable_candidate_does_not_abort_other_scans(self):
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d)
+            unreadable = home / 'private.json'
+            readable = home / 'config.json'
+            readable.write_text('test')
+            original_open = privacy.os.open
+
+            def open_file(path, *args, **kwargs):
+                if path == unreadable:
+                    raise PermissionError(13, 'Permission denied', str(path))
+                return original_open(path, *args, **kwargs)
+
+            def run(args, **kwargs):
+                source = Path(args[args.index('--source') + 1])
+                self.assertEqual([p.name for p in source.iterdir()], ['config.json'])
+                Path(args[-1]).write_text(json.dumps([{'File': str(source / 'config.json')}]))
+                return type('Result', (), {'returncode': 0})()
+
+            with patch.object(privacy, 'scan_candidates', return_value=[unreadable, readable]), \
+                    patch.object(privacy.os, 'open', side_effect=open_file), \
+                    patch.object(privacy.subprocess, 'run', side_effect=run), \
+                    patch.object(privacy.sys, 'stderr') as stderr:
+                self.assertEqual(privacy.scan_home(home), {readable})
+                self.assertIn('skipped 1', ''.join(c.args[0] for c in stderr.write.call_args_list))
+
+    def test_vanished_candidate_is_skipped(self):
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d)
+            with patch.object(privacy, 'scan_candidates', return_value=[home / 'gone.json']), \
+                    patch.object(privacy.subprocess, 'run') as run, \
+                    patch.object(privacy.sys, 'stderr'):
+                self.assertEqual(privacy.scan_home(home), set())
+                run.assert_not_called()
 
     def test_scan_error_fails_closed(self):
         with patch.object(privacy.subprocess, 'run', return_value=type('Result', (), {'returncode': 2})()):
             with self.assertRaises(ValueError):
                 privacy.scan_home(Path('/unused'))
+
+    def test_fd_search_flags_and_null_delimited_paths(self):
+        result = type('Result', (), {'returncode': 0,
+                                     'stdout': b'/home/user/config\nname.json\0'})()
+        with patch.object(privacy.subprocess, 'run', return_value=result) as run:
+            self.assertEqual(privacy.scan_candidates(Path('/home/user')),
+                             [Path('/home/user/config\nname.json')])
+        args = run.call_args.args[0]
+        for flag in ('--unrestricted', '--ignore-case', '--one-file-system', '--print0'):
+            self.assertIn(flag, args)
+        self.assertEqual(args[args.index('--max-depth') + 1], '7')
+        self.assertEqual(args[args.index('--size') + 1], '-499999b')
+
+    def test_fd_selects_patterns_depth_and_size(self):
+        import shutil
+        if not shutil.which('fdfind'):
+            self.skipTest('fdfind not installed')
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d)
+            names = ['.env', '.env.local', 'settings.json', 'config.toml',
+                     'config.yaml', 'config.yml', 'app.ini', 'app.conf',
+                     'TOKEN', 'credentials', 'private.key', 'id_ed25519']
+            for name in names:
+                (home / name).write_text('test')
+            (home / '.gitignore').write_text('*')
+            (home / 'unrelated.txt').write_text('test')
+            (home / 'large.json').write_bytes(b'x' * 500_000)
+            (home / 'linked.env').symlink_to(home / '.env')
+            directory = home
+            for depth in range(1, 8):
+                directory /= str(depth)
+                directory.mkdir()
+            (home / '1/2/3/4/5/6/config.json').write_text('test')
+            (directory / 'config.json').write_text('test')
+            self.assertEqual(set(privacy.scan_candidates(home)),
+                             {home / n for n in names} |
+                             {home / '1/2/3/4/5/6/config.json'})
+
+    def test_no_candidates_skips_gitleaks(self):
+        with tempfile.TemporaryDirectory() as d:
+            with patch.object(privacy, 'scan_candidates', return_value=[]), \
+                    patch.object(privacy.subprocess, 'run') as run:
+                self.assertEqual(privacy.scan_home(Path(d)), set())
+                run.assert_not_called()
 
     def test_real_gitleaks_on_synthetic_secret(self):
         import shutil

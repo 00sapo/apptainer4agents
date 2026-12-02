@@ -118,6 +118,7 @@ Approval is cooperative: it is not tamper-proof against hostile pi extensions.
 | `--gpu none\|nvidia\|amd` | Override the GPU choice saved at build time. |
 | `--gui auto\|none\|x11\|wayland\|both` | Choose display sharing. `auto` shares what the shell can reach; `both` shares X11 and Wayland, skipping whichever is missing. `x11` and `wayland` are strict and stop when their display is absent. |
 | `--read-only` / `--writable` | Container system mode; writable by default. |
+| `--no-scan` | Skip secret scanning for this launch; keep the static blocklist. |
 | `--help` | Command help. |
 | `--version` | Print the installed a4a version. |
 
@@ -151,13 +152,18 @@ denied_home_paths = ["private", ".config/my-service/token"]
 secret_scan = true
 ```
 
-Before Pi starts, one local Gitleaks scan flags secret-bearing files. Files
-smaller than 500,000 bytes are then hidden. Gitleaks handles binary detection;
-its scan limit is 1 MB (the smallest nonzero supported size), so it can inspect
-files between 500 KB and 1 MB too. A temporary redacted report is used only to
-extract paths, then deleted. There is no snapshot tree, cache or report archive.
-Scanning is enabled by default; `secret_scan = false` disables scanning, not the
-static blocklist. Missing Gitleaks or scan failures stop startup. Gitleaks's own
+Before Pi starts, `fdfind` selects files smaller than 500,000 bytes by filename:
+credential, secret, token and password names; `.env` variants; SSH private-key
+names; and JSON, TOML, YAML, INI, CONF, ENV, PEM, KEY, P12 and PFX extensions.
+Matching is case-insensitive and includes hidden and ignored files. Search stays
+on one filesystem, does not follow symlinks, and includes files up to six
+directories below home. Files with other names or deeper paths are not scanned.
+One local Gitleaks scan checks temporary copies of selected files. Findings hide
+the originals; temporary copies and the redacted report are then deleted.
+Unreadable files and files that disappear during selection are skipped, with a
+count printed at startup. Skipped files are not checked for secrets.
+Scanning is enabled by default. Use `a4a --no-scan` to skip it for one launch,
+or `secret_scan = false` to disable it in config. The static blocklist stays active. Missing Gitleaks or scan failures stop startup. Gitleaks's own
 rules, binary detection, directory exclusions and permissions limit coverage.
 
 Blocked paths stay blocked, including after parent write approvals. There is no

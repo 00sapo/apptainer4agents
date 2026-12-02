@@ -71,9 +71,19 @@ class CLIArgs(unittest.TestCase):
         self.assertNotIn('deltabox', recipe)
         self.assertNotIn('fuse3', recipe)
 
+    def test_mounted_pi_wrapper_uses_python(self):
+        # Package data may not retain executable permissions.
+        self.assertEqual(self.argv('run')[-2:],
+                         ['/usr/bin/python3', '/opt/a4a/pi-wrapper/guard.py'])
+
     def test_fish_preinstalled(self):
         recipe = (ASSETS / 'container.def').read_text()
-        self.assertTrue(' fish ' in recipe or 'apt install -y fish' in recipe)
+        install = next(line for line in recipe.splitlines()
+                       if 'apt-get install ' in line)
+        self.assertIn(' fish ', install)
+        self.assertLess(recipe.index(install),
+                        recipe.index('rm -rf /var/lib/apt/lists/*'))
+        self.assertNotIn('apt install -y fish', recipe)
 
     def test_fd_preinstalled(self):
         recipe = (ASSETS / 'container.def').read_text()
@@ -111,17 +121,25 @@ class CLIArgs(unittest.TestCase):
         self.assertIn('A4A_SECRET_SCAN=no', args)
         self.assertIn('A4A_DENIED_HOME_PATHS=["private", ".config/secrets"]', args)
 
+    def test_no_scan_overrides_config_for_one_launch(self):
+        settings = 'secret_scan = true\ndenied_home_paths = ["private"]\n'
+        args = self.argv('--no-scan', settings=settings)
+        self.assertIn('A4A_SECRET_SCAN=no', args)
+        self.assertIn('A4A_DENIED_HOME_PATHS=["private"]', args)
+        self.assertIn('A4A_SECRET_SCAN=yes', self.argv('run', settings=settings))
+
     def test_run_default(self):
         args = self.argv('run', '--', '--help')
         self.assertIn('--writable', args)
         self.assertIn('--fakeroot', args)
-        self.assertEqual(args[-2:], ['pi', '--help'])
+        self.assertEqual(args[-3:], ['/usr/bin/python3',
+                                     '/opt/a4a/pi-wrapper/guard.py', '--help'])
         self.assertFalse((self.state / 'home/.pi/agent/deltabox.json').exists())
 
     def test_saved_gpu(self):
         (self.state / 'build-defaults').write_text('pi\nnvidia\n')
         args = self.argv('run')
-        self.assertEqual(args[-1], 'pi')
+        self.assertEqual(args[-2:], ['/usr/bin/python3', '/opt/a4a/pi-wrapper/guard.py'])
         self.assertIn('--nv', args)
         self.assertNotIn('--nv', self.argv('--gpu', 'none', 'run'))
 
@@ -140,7 +158,7 @@ class CLIArgs(unittest.TestCase):
         args = self.argv('--read-only', '--gpu', 'amd', 'run')
         self.assertNotIn('--writable', args)
         self.assertIn('--rocm', args)
-        self.assertEqual(args[-1], 'pi')
+        self.assertEqual(args[-2:], ['/usr/bin/python3', '/opt/a4a/pi-wrapper/guard.py'])
 
     def test_removed_interfaces(self):
         for args in [('--agent', 'pi'), ('root',)]:
@@ -235,7 +253,7 @@ class CLIArgs(unittest.TestCase):
         args = self.argv('run', settings='extra = ["--bind", "/data:/data"]\n')
         index = args.index('--bind')
         self.assertIn('/data:/data', args)
-        self.assertEqual(args[-1], 'pi')
+        self.assertEqual(args[-2:], ['/usr/bin/python3', '/opt/a4a/pi-wrapper/guard.py'])
         self.assertLess(index, args.index(str(self.state / 'rootfs')))
 
     def test_toml_rejects_bad_values(self):

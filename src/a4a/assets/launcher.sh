@@ -28,6 +28,7 @@ Commands:
 Options (before the command):
   --ssh-agent        Forward the host SSH agent (authentication authority)
   --gpg-agent        Forward the host GPG extra socket (sign/decrypt authority)
+  --no-scan          Skip secret scanning for this launch; keep the blocklist
   --no-root          Disable fakeroot (enabled by default)
   --state DIR        Persistent environment location
   --project DIR      Project directory (default: current directory)
@@ -61,6 +62,7 @@ while (($#)); do
             esac; shift 2;;
         --ssh-agent) FORWARD_SSH=yes; shift;;
         --gpg-agent) FORWARD_GPG=yes; shift;;
+        --no-scan) A4A_SECRET_SCAN=no; shift;;
         --no-root) ROOT=no; shift;;
         --read-only) WRITABLE=no; shift;;
         --writable) WRITABLE=yes; shift;;
@@ -184,6 +186,7 @@ fi
 if [[ $ACTION == shell ]]; then
     set -- bash "$@"
 else
-    set -- pi "$@"
+    # Package data may not retain executable permissions.
+    set -- /usr/bin/python3 /opt/a4a/pi-wrapper/guard.py "$@"
 fi
 exec apptainer "${args[@]}" "${EXTRA[@]}" "$IMAGE" "$@"
