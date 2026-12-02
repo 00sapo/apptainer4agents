@@ -62,7 +62,7 @@ class SupervisorTests(unittest.TestCase):
                      patch.object(self.g, 'run_child', side_effect=child), \
                      patch.object(self.g, 'advertise_supervisor'), \
                      patch.object(self.g, 'seed_agent', side_effect=lambda source, target: target.mkdir()), \
-                     patch.dict(self.g.os.environ, {'HERDR_SOCKET_PATH': ''}), \
+                     patch.dict(self.g.os.environ, {'HERDR_SOCKET_PATH': '', 'A4A_SECRET_SCAN': 'no'}), \
                      patch.object(self.g.Path, 'cwd', return_value=directory), \
                      patch.object(sys, 'argv', ['pi', '-c', '--model', 'test']), \
                      patch('builtins.open', side_effect=opener):
