@@ -262,11 +262,17 @@ License: GNU General Public License v3.0 or later. See [LICENSE](LICENSE).
 
 ```sh
 scripts/sync-assets.py        # copy edited assets into the package
-scripts/release.py patch      # or minor / major
+python3 scripts/release.py patch  # or minor / major
 ```
 
-The release script requires a clean working tree, asks for confirmation, runs
-all tests, builds the wheel, uploads to PyPI, then commits, tags, pushes, and
-creates the GitHub release. Upload happens before tagging, so a failed upload
-leaves no tag blocking a retry. It needs build, twine and gh configured with
-PyPI and GitHub credentials.
+The release script requires a clean working tree and confirmation in an
+interactive terminal. It bumps the version, builds the packages in a temporary
+directory, installs the wheel in a temporary Python environment, and runs all
+tests with the new package metadata. Build or test failures restore the original
+`pyproject.toml`. Your installed package is not changed.
+
+After tests pass, it uploads only the new artifacts to PyPI, then commits, tags,
+pushes, and creates the GitHub release. Upload happens before tagging. If an
+upload fails, the new version is kept because PyPI may already have accepted
+some files; check PyPI before retrying. It needs Python venv/pip support, build,
+twine and gh configured with PyPI and GitHub credentials.
