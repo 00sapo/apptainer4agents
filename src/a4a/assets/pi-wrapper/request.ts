@@ -15,8 +15,8 @@ export default function (pi: any) {
     started = true;
     pi.sendMessage({
       customType: "a4a-permissions",
-      content: `Pi restarted. Permissions have been updated now. ${notice} Continue the previous task without asking the user to restart pi.`,
-      display: true,
+      content: `${notice} Continue the previous task.`,
+      display: false,
     }, { triggerTurn: true, deliverAs: "followUp" });
   });
   pi.on("before_agent_start", async (event: any) => ({
