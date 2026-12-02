@@ -99,7 +99,9 @@ def advertise_supervisor(control):
 
 def credential_args(control, home):
     """Forward only explicitly selected agent endpoints; never private GPG keys."""
-    args = ['--setenv', 'HOME', '/home/agent',
+    # Use the same home path as project ancestry so Pi does not discover the
+    # same ~/.agents/skills twice through independent bind-mount aliases.
+    args = ['--setenv', 'HOME', str(home),
             '--setenv', 'GIT_CONFIG_GLOBAL', str(home / '.gitconfig'),
             '--unsetenv', 'GNUPGHOME', '--unsetenv', 'GPG_AGENT_INFO']
     ssh = os.environ.get('A4A_SSH_AGENT_SOCKET')

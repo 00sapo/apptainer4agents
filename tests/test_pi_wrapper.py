@@ -95,6 +95,8 @@ class GuardTests(unittest.TestCase):
             with patch.dict(self.g.os.environ, env):
                 args = self.g.credential_args(control, home)
                 self.assertNotIn('--bind', args)
+                self.assertIn(['--setenv', 'HOME', str(home)],
+                              [args[i:i+3] for i in range(len(args)-2)])
                 self.assertIn(str(home / '.gitconfig'), args)
             env.update(A4A_SSH_AGENT_SOCKET='/host/ssh', A4A_GPG_AGENT_SOCKET='/host/gpg', A4A_GPG_HOME=str(home))
             with patch.dict(self.g.os.environ, env), \
