@@ -94,6 +94,33 @@ def advertise_supervisor(control):
     os.execve(sys.executable, ['pi', str(Path(__file__).resolve()), *sys.argv[1:]], env)
 
 
+def credential_args(control, home):
+    """Forward only explicitly selected agent endpoints; never private GPG keys."""
+    args = ['--setenv', 'HOME', '/home/agent',
+            '--setenv', 'GIT_CONFIG_GLOBAL', str(home / '.gitconfig'),
+            '--unsetenv', 'GNUPGHOME', '--unsetenv', 'GPG_AGENT_INFO']
+    ssh = os.environ.get('A4A_SSH_AGENT_SOCKET')
+    if ssh:
+        args += ['--bind', ssh, '/run/a4a-ssh-agent', '--setenv', 'SSH_AUTH_SOCK', '/run/a4a-ssh-agent']
+    gpg = os.environ.get('A4A_GPG_AGENT_SOCKET')
+    if gpg:
+        private = control / 'gnupg'
+        private.mkdir(mode=0o700, exist_ok=True)
+        source = Path(os.environ.get('A4A_GPG_HOME', str(home / '.gnupg')))
+        # Public keyrings only. No private-keys-v1.d, agent config or keyboxd socket.
+        for name in ('pubring.kbx', 'pubring.gpg', 'trustdb.gpg'):
+            if (source / name).is_file() and not (private / name).exists():
+                shutil.copyfile(source / name, private / name)
+                (private / name).chmod(0o600)
+        # Short socket paths avoid AF_UNIX's length limit on deep project state.
+        target = '/run/a4a-gnupg'
+        endpoint = subprocess.check_output(['gpgconf', '--homedir', target, '--list-dirs', 'agent-socket'], text=True).strip()
+        args += ['--bind', str(private), target,
+                 '--dir', str(Path(endpoint).parent), '--bind', gpg, endpoint,
+                 '--setenv', 'GNUPGHOME', target]
+    return args
+
+
 def command(real, options, control, grants):
     args = ['bwrap', '--die-with-parent', '--new-session', '--unshare-user',
             '--unshare-pid', '--unshare-ipc', '--unshare-uts', '--cap-drop', 'ALL',
@@ -119,6 +146,7 @@ def command(real, options, control, grants):
         args += ['--bind', shared, shared]
     for path in grants:
         args += ['--bind', str(path), str(path)]
+    args += credential_args(control, home)
     # The real socket is reachable through home aliases: hide both after grants.
     upstream = os.environ.get('HERDR_SOCKET_PATH')
     if upstream:

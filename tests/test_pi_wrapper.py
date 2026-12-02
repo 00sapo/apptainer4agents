@@ -83,6 +83,29 @@ class GuardTests(unittest.TestCase):
                  patch.dict(self.g.os.environ, {'A4A_RUN_ID': first.name}):
                 self.assertEqual(self.g.session_control(project), first)
 
+    def test_credential_forwarding_opt_in(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as d:
+            control = Path(d)
+            home = control / 'home'
+            home.mkdir()
+            (home / 'pubring.kbx').write_bytes(b'public')
+            (home / 'private-keys-v1.d').mkdir()
+            env = {'A4A_SSH_AGENT_SOCKET': '', 'A4A_GPG_AGENT_SOCKET': ''}
+            with patch.dict(self.g.os.environ, env):
+                args = self.g.credential_args(control, home)
+                self.assertNotIn('--bind', args)
+                self.assertIn(str(home / '.gitconfig'), args)
+            env.update(A4A_SSH_AGENT_SOCKET='/host/ssh', A4A_GPG_AGENT_SOCKET='/host/gpg', A4A_GPG_HOME=str(home))
+            with patch.dict(self.g.os.environ, env), \
+                 patch.object(self.g.subprocess, 'check_output', return_value=str(control / 'gnupg/S.gpg-agent') + '\n'):
+                args = self.g.credential_args(control, home)
+            self.assertIn('/host/ssh', args)
+            self.assertIn('/host/gpg', args)
+            self.assertIn('GNUPGHOME', args)
+            self.assertEqual((control / 'gnupg/pubring.kbx').read_bytes(), b'public')
+            self.assertFalse((control / 'gnupg/private-keys-v1.d').exists())
+
     def test_validate_directory(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
