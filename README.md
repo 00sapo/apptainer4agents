@@ -156,48 +156,14 @@ denied_home_paths = ["private", ".config/my-service/token"]
 secret_scan = true
 ```
 
-Before Pi starts, `fdfind` selects files smaller than 500,000 bytes by filename:
-credential, secret, token and password names; `.env` variants; SSH private-key
-names; and JSON, TOML, YAML, INI, CONF, ENV, PEM, KEY, P12 and PFX extensions.
-Matching is case-insensitive and includes hidden and ignored files. Search stays
-on one filesystem, does not follow symlinks, and includes files up to six
-directories below home. Files with other names or deeper paths are not scanned.
-One local Gitleaks scan checks temporary copies of selected files. Findings hide
-the originals; temporary copies and the redacted report are then deleted.
-Unreadable files and files that disappear during selection are skipped, with a
-count printed at startup. Skipped files are not checked for secrets.
-Scanning is enabled by default. Use `a4a --no-scan` to skip it for one launch,
-or `secret_scan = false` to disable it in config. The static blocklist stays active. Missing Gitleaks or scan failures stop startup. Gitleaks's own
-rules, binary detection, directory exclusions and permissions limit coverage.
-
-Blocked paths stay blocked, including after parent write approvals. There is no
-read-access tool or private-key exposure workflow. If other blocked information
-is needed, Pi asks you to provide only the necessary information yourself, with
-a warning that it enters model context. SSH/GPG use explicitly forwarded sockets.
-
-This is a startup scan and path blocklist, not complete secret isolation. Large
-or binary files, hard-link copies, symlink-only external trees, environment
-variables and files created after startup may still expose secrets. Existing
-conversations and private Pi settings may already contain credentials.
-`a4a shell` is outside Pi's privacy sandbox.
-
-The recipe installs Gitleaks through apt alongside the other tools. Existing
-images need that package installed. Package upgrades supply current launcher and
-wrapper code automatically on the next launch; active sessions are unchanged.
+Before Pi starts, we use Gitleaks to search for potentially sensible files in your home. You can
+skip that step with `--no-scan`, which will cause the tool to rely only on a list  of known sensible
+directories.
 
 ## User credentials and agent forwarding
 
-Pi is instructed to use the launching user's configuration under `/home/agent`,
-not `/root`. Git gets an explicit global config path. SSH may need
-`ssh -F /home/agent/.ssh/config` and explicit identity/known-hosts paths because
-OpenSSH can use the account database instead of `HOME`. Host credential helpers
-must also exist in the container; desktop keyring and D-Bus helpers are not forwarded.
-Fakeroot does not reliably support switching commands to the host UID.
-
-**Forwarding grants real authority:** Pi can authenticate through SSH, or sign and
-decrypt through GPG. Use only keys appropriate for the task; prefer SSH keys loaded
-with confirmation and expiry (`ssh-add -c -t 1h`). Agent keys remain on the host,
-but forwarding does not prevent misuse of their operations.
+Pi can authenticate through SSH, or sign and
+decrypt through GPG by forwarding the host's gpg-agent and ssh-agent.
 
 Forwarding is off by default. Enable it before the command:
 
