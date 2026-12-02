@@ -6,16 +6,22 @@ import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
-import venv
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = ROOT / 'pyproject.toml'
 LEVELS = {'major', 'minor', 'patch'}
 
 
-def run(*args):
+def run(*args, env=None):
     print('+', ' '.join(args))
-    subprocess.run(args, cwd=ROOT, check=True)
+    subprocess.run(args, cwd=ROOT, check=True, env=env)
+
+
+def test_environment(site):
+    """Put the built wheel first on the path, so tests read its metadata."""
+    existing = os.environ.get('PYTHONPATH')
+    return dict(os.environ, PYTHONPATH=os.pathsep.join(filter(None, [str(site), existing])))
 
 
 def version():
@@ -40,11 +46,13 @@ def prepare_release(new, directory):
         artifacts = directory / 'dist'
         run(sys.executable, '-m', 'build', '--outdir', str(artifacts))
         wheel, = artifacts.glob('*.whl')
-        environment = directory / 'venv'
-        venv.EnvBuilder(with_pip=True, system_site_packages=True).create(environment)
-        python = str(environment / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python'))
-        run(python, '-m', 'pip', 'install', '--no-deps', '--force-reinstall', str(wheel))
-        run(python, '-m', 'unittest', 'discover', '-s', 'tests')
+        # Unpack instead of installing: no pip or virtual environment needed,
+        # and the interpreter is the same one that runs the tests.
+        site = directory / 'site'
+        with zipfile.ZipFile(wheel) as archive:
+            archive.extractall(site)
+        environment = test_environment(site)
+        run(sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', env=environment)
         run('node', 'tests/test_request.mjs')
         return sorted(str(path) for path in artifacts.iterdir() if path.is_file())
     except BaseException:
