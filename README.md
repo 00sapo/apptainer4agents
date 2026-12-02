@@ -85,9 +85,10 @@ Install with `pipx install apptainer4agents` (Python 3.11 or newer). The first
 `a4a` run creates `~/.config/apptainer4agents/config.toml` (or under
 `XDG_CONFIG_HOME`) without replacing existing settings. Edit that file for GPU,
 display and storage defaults, then run `a4a build`. It holds plain values, never
-commands. A leftover `config.sh` from older versions is copied into
-`config.toml` once and is no longer read. Existing container state is not moved
-on upgrade.
+commands. Only `config.toml` is supported; translate any old `config.sh` settings
+manually. Existing container state is not moved on upgrade. Launcher and wrapper
+code comes from the installed package, not saved config-directory copies.
+Old implementation copies are ignored and are not deleted automatically.
 The build downloads local Apptainer if missing and installs pi, omp and Bubblewrap.
 It does not install herdr or herdr-app in new containers.
 
@@ -208,8 +209,8 @@ approval proxy. Other credential files outside the blocklist and scan coverage m
 readable even when forwarding is off; this is not complete credential isolation.
 
 New images include OpenSSH and GnuPG clients. Existing images need those clients
-installed from an ordinary `a4a shell`. Launcher defaults are copied only once:
-existing installations need their saved `launcher.sh` updated to use the new flags.
+installed from an ordinary `a4a shell`. Only settings persist outside the package;
+the current package wrapper is mounted read-only into the container on launch.
 
 ## Internals
 

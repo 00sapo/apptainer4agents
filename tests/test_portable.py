@@ -27,40 +27,20 @@ class Assets(unittest.TestCase):
         else:
             os.environ['XDG_CONFIG_HOME'] = self.saved
 
-    def test_copies_defaults_once(self):
+    def test_only_settings_are_persistent(self):
         target = cli.install()
-        self.assertTrue((target / 'launcher.sh').is_file())
-        self.assertTrue((target / 'container.def').is_file())
-        self.assertTrue((target / 'bootstrap.sh').is_file())
-        self.assertTrue((target / 'config.toml').is_file())
-        self.assertTrue((target / 'pi-wrapper/guard.py').is_file())
+        self.assertEqual([p.name for p in target.iterdir()], ['config.toml'])
         self.assertEqual((target / 'config.toml').stat().st_mode & 0o777, 0o600)
         (target / 'config.toml').write_text('gui = "none"\n')
         cli.install()
         self.assertEqual((target / 'config.toml').read_text(), 'gui = "none"\n')
 
-    def test_installed_launcher_does_not_source_shell_config(self):
-        target = cli.install()
-        text = (target / 'launcher.sh').read_text()
-        self.assertNotIn('source "$A4A_CONFIG', text)
-        self.assertNotIn('config.sh', text)
-
-    def test_legacy_config_is_migrated_without_executing(self):
+    def test_legacy_config_is_ignored(self):
         target = self.home / 'apptainer4agents'
         target.mkdir()
-        marker = self.home / 'should-not-exist'
-        (target / 'config.sh').write_text(
-            f'ROOT=no\nGPU=amd\n# comment\nSTATE=$(touch {marker})\nGUI=both\n')
+        (target / 'config.sh').write_text('ROOT=no\n')
         cli.install()
-        migrated = (target / 'config.toml').read_text()
-        self.assertIn('root = false', migrated)
-        self.assertIn('gpu = "amd"', migrated)
-        self.assertIn('gui = "both"', migrated)
-        self.assertFalse(marker.exists(), 'config.sh must never be executed')
-        self.assertTrue((target / 'config.sh').exists(), 'legacy file is kept')
-        settings = config.load(target / 'config.toml')
-        self.assertEqual(settings.gpu, 'amd')
-        self.assertFalse(settings.root)
+        self.assertTrue(config.load(target / 'config.toml').root)
 
 
 class Settings(unittest.TestCase):
@@ -104,11 +84,6 @@ class Settings(unittest.TestCase):
         self.assertEqual(again.extra, ['--bind', '/data:/data'])
         self.assertEqual(again.state, '/tmp/x')
 
-    def test_bash_migration_skips_expressions(self):
-        settings, skipped = config.from_bash('ROOT=yes\nSTATE=${XDG_DATA_HOME}/x\nGPU=amd\n')
-        self.assertEqual(settings.gpu, 'amd')
-        self.assertTrue(settings.root)
-        self.assertIn('STATE', skipped)
 
 
 if __name__ == '__main__':

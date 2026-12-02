@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# A4A_ASSETS is prepared by the single-file bootstrap.
+# Implementation files come from the installed Python package.
 BASE=$A4A_ASSETS
 # Settings arrive as validated values from the CLI (config.toml). Running this
 # file directly falls back to the same defaults.
@@ -111,7 +111,8 @@ chmod 1777 "$STATE/tmp" "$STATE/var-tmp"
 touch "$STATE/tmp/a4a-wayland" "$STATE/tmp/a4a-xauthority"
 args=(exec --cleanenv --contain --no-mount hostfs,cwd --home "$HOST_HOME:/home/agent"
     --bind "$STATE/tmp:/tmp" --bind "$STATE/var-tmp:/var/tmp"
-    --bind /dev/full:/dev/full --bind "$HOST_HOME:$HOST_HOME")
+    --bind /dev/full:/dev/full --bind "$HOST_HOME:$HOST_HOME"
+    --bind "$BASE/pi-wrapper:/opt/a4a/pi-wrapper:ro")
 [[ $WRITABLE == no ]] || args+=(--writable)
 [[ $ROOT == no ]] || args+=(--fakeroot)
 [[ -d $PROJECT ]] || die "project directory not found: $PROJECT"

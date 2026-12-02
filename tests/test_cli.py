@@ -249,24 +249,12 @@ class CLIArgs(unittest.TestCase):
         self.argv('run')
         target = self.config_home / 'apptainer4agents'
         self.assertTrue((target / 'config.toml').is_file())
-        self.assertTrue((target / 'launcher.sh').is_file())
+        self.assertFalse((target / 'launcher.sh').exists())
+        self.assertIn(f'{ASSETS}/pi-wrapper:/opt/a4a/pi-wrapper:ro', self.argv('run'))
         (target / 'config.toml').write_text('gui = "none"\n')
         self.argv('run')
         self.assertEqual((target / 'config.toml').read_text(), 'gui = "none"\n')
         self.assertEqual((target / 'config.toml').stat().st_mode & 0o777, 0o600)
-
-    def test_legacy_config_sh_is_migrated(self):
-        target = self.config_home / 'apptainer4agents'
-        target.mkdir(parents=True)
-        (target / 'config.sh').write_text('ROOT=no\nGUI=wayland\nGPU=amd\nSTATE=/tmp/elsewhere\n')
-        result = self.run_cli('run')
-        self.assertEqual(result.returncode, 0, result.stderr)
-        migrated = (target / 'config.toml').read_text()
-        self.assertIn('root = false', migrated)
-        self.assertIn('gpu = "amd"', migrated)
-        self.assertIn('gui = "wayland"', migrated)
-        self.assertNotIn('$', migrated)
-        self.assertIn('config.sh is no longer read', result.stderr)
 
     def test_both_mode_survives_no_display(self):
         args = self.argv('--gui', 'both', 'shell',

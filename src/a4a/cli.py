@@ -1,14 +1,13 @@
-"""Install default assets on first use, then run the Bash launcher."""
+"""Keep user settings persistent; run code directly from the installed package."""
 import os
 import json
 from pathlib import Path
-import shutil
 import sys
 
 from . import __version__, config
 from .errors import Failure
 
-ASSETS = ('container.def', 'bootstrap.sh', 'launcher.sh')
+ASSETS = Path(__file__).with_name('assets')
 
 
 def config_dir():
@@ -16,36 +15,13 @@ def config_dir():
 
 
 def install():
-    """Copy defaults once; later runs and upgrades keep user edits.
-
-    A pre-existing config.sh is migrated to config.toml without executing it,
-    and then left in place so nothing is lost.
-    """
-    source = Path(__file__).with_name('assets')
+    """Create only config.toml; upgrades always use the current package code."""
     target = config_dir()
     target.mkdir(parents=True, exist_ok=True)
-    for name in ASSETS:
-        path = target / name
-        if not path.exists():
-            path.write_bytes((source / name).read_bytes())
-    wrapper = target / 'pi-wrapper'
-    if not wrapper.exists():
-        shutil.copytree(source / 'pi-wrapper', wrapper)
-    toml_path = target / 'config.toml'
-    legacy = target / 'config.sh'
-    if not toml_path.exists():
-        if legacy.exists():
-            settings, skipped = config.from_bash(legacy.read_text())
-            toml_path.write_text(config.render(settings))
-            toml_path.chmod(0o600)
-            note = f'a4a: moved settings into {toml_path}; {legacy.name} is no longer read'
-            if skipped:
-                note += f' (check these by hand: {", ".join(skipped)})'
-            print(note, file=sys.stderr)
-        else:
-            toml_path.write_bytes((source / 'config.toml').read_bytes())
-            toml_path.chmod(0o600)
-    os.environ['A4A_ASSETS'] = str(target)
+    path = target / "config.toml"
+    if not path.exists():
+        path.write_bytes((ASSETS / "config.toml").read_bytes())
+        path.chmod(0o600)
     return target
 
 
@@ -70,9 +46,9 @@ def main():
     try:
         target = install()
         settings = config.load(target / 'config.toml')
-        env = dict(os.environ, **environment(settings))
+        env = dict(os.environ, **environment(settings), A4A_ASSETS=str(ASSETS))
         # exec keeps signals and the exit code; the launcher ends with exec.
-        os.execvpe('bash', ['bash', str(target / 'launcher.sh'), *sys.argv[1:]], env)
+        os.execvpe('bash', ['bash', str(ASSETS / 'launcher.sh'), *sys.argv[1:]], env)
     except Failure as error:
         print(f'a4a: {error}', file=sys.stderr)
         return 1
