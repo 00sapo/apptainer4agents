@@ -139,6 +139,41 @@ a4a build
 Use your actual state path if customized. This deletes system changes, not your
 host home. There is no overlay or undo for writes already made to the host.
 
+## User credentials and agent forwarding
+
+Pi is instructed to use the launching user's configuration under `/home/agent`,
+not `/root`. Git gets an explicit global config path. SSH may need
+`ssh -F /home/agent/.ssh/config` and explicit identity/known-hosts paths because
+OpenSSH can use the account database instead of `HOME`. Host credential helpers
+must also exist in the container; desktop keyring and D-Bus helpers are not forwarded.
+Fakeroot does not reliably support switching commands to the host UID.
+
+**Forwarding grants real authority:** Pi can authenticate through SSH, or sign and
+decrypt through GPG. Use only keys appropriate for the task; prefer SSH keys loaded
+with confirmation and expiry (`ssh-add -c -t 1h`). Agent keys remain on the host,
+but forwarding does not prevent misuse of their operations.
+
+Forwarding is off by default. Enable it before the command:
+
+```sh
+a4a --ssh-agent run
+a4a --gpg-agent run
+a4a --ssh-agent --gpg-agent run
+```
+
+SSH requires a live host `SSH_AUTH_SOCK`. GPG requires host `gpgconf` and a running
+extra socket (`gpgconf --launch gpg-agent`). Only that restricted socket is
+forwarded, never the main GPG agent socket. Pi receives a private GPG home with
+copies of public keyrings; private keys are not copied. Keyboxd-only public-key
+stores are not yet supported. Handle any confirmation or pinentry prompts on the
+host. Forwarding is a socket bind through both sandboxes, not a per-operation
+approval proxy. Directly readable credential files in the mounted home remain
+readable even when forwarding is off; this is not credential isolation.
+
+New images include OpenSSH and GnuPG clients. Existing images need those clients
+installed from an ordinary `a4a shell`. Launcher defaults are copied only once:
+existing installations need their saved `launcher.sh` updated to use the new flags.
+
 ## Internals
 
 `src/a4a/cli.py` validates `config.toml` and passes the values to
