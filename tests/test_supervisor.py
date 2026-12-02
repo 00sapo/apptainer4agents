@@ -12,6 +12,42 @@ class SupervisorTests(unittest.TestCase):
     def setUpClass(cls):
         test_pi_wrapper.GuardTests.setUpClass()
         cls.g = test_pi_wrapper.GuardTests.g
+    def test_gpu_devices_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            dev = Path(d)
+            devices = ['nvidia0', 'nvidia12', 'nvidiactl', 'nvidia-modeset',
+                       'nvidia-uvm', 'nvidia-uvm-tools', 'nvidia-caps/nvidia-cap1',
+                       'dri/card0', 'dri/renderD128', 'kfd']
+            for name in devices + ['sda', 'input/event0', 'nvidia-unrelated']:
+                path = dev / name
+                path.parent.mkdir(exist_ok=True)
+                path.symlink_to('/dev/null')  # Character-device fixtures without mknod.
+            (dev / 'nvidia99').write_text('not a device')
+            args = self.g.gpu_device_args(dev)
+            expected = {str(dev / name) for name in devices}
+            self.assertEqual(len(args), len(expected) * 3)
+            for i in range(0, len(args), 3):
+                flag, source, target = args[i:i+3]
+                self.assertEqual(flag, '--dev-bind')
+                self.assertEqual(source, target)
+                self.assertIn(source, expected)
+            self.assertEqual(set(args[1::3]), expected)
+
+    def test_no_gpu_devices(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(self.g.gpu_device_args(Path(d)), [])
+
+    def test_gpu_mounts_follow_private_dev(self):
+        mounts = ['--dev-bind', '/dev/nvidia0', '/dev/nvidia0']
+        with patch.object(self.g, 'gpu_device_args', return_value=mounts):
+            args = self.g.command('/real/pi', [], Path('/tmp/control'), [])
+        self.assertIn('--dev', args)
+        self.assertGreater(args.index('--dev-bind'), args.index('--dev'))
+        self.assertLess(args.index('--dev-bind'), args.index('--'))
+        self.assertEqual(args[args.index('--dev-bind'):args.index('--dev-bind')+3], mounts)
+        self.assertNotIn(['--dev-bind', '/dev', '/dev'],
+                         [args[i:i+3] for i in range(len(args)-2)])
+
     def test_external_stop(self):
         with tempfile.TemporaryDirectory() as d:
             request = Path(d) / 'request.json'

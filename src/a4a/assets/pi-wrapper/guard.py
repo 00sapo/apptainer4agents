@@ -124,6 +124,19 @@ def credential_args(control, home):
     return args
 
 
+def gpu_device_args(dev=Path('/dev')):
+    """Keep GPU character devices exposed by Apptainer, not the whole /dev."""
+    args = []
+    patterns = ('nvidia[0-9]*', 'nvidiactl', 'nvidia-modeset', 'nvidia-uvm',
+                'nvidia-uvm-tools', 'nvidia-caps/nvidia-cap[0-9]*',
+                'dri/card[0-9]*', 'dri/renderD[0-9]*', 'kfd')
+    for pattern in patterns:
+        for path in sorted(dev.glob(pattern)):
+            if path.is_char_device():
+                args += ['--dev-bind', str(path), str(path)]
+    return args
+
+
 def command(real, options, control, grants, blocked=()):
     args = ['bwrap', '--die-with-parent', '--new-session', '--unshare-user',
             '--unshare-pid', '--unshare-ipc', '--unshare-uts', '--cap-drop', 'ALL',
@@ -136,6 +149,8 @@ def command(real, options, control, grants, blocked=()):
             '--unsetenv', 'HERDR_SOCKET',
             '--setenv', 'HERDR_SOCKET_PATH', str(control / 'herdr.sock'), '--unsetenv', 'WAYLAND_DISPLAY',
             '--unsetenv', 'DISPLAY']
+    # Restore GPU nodes after --dev replaces Apptainer's device tree.
+    args += gpu_device_args()
     # The container root stays writable; real user data does not.
     home = Path(os.environ.get('A4A_HOST_HOME', Path.home()))
     args += ['--ro-bind', str(home), '/home/agent', '--ro-bind', str(home), str(home),
