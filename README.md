@@ -29,8 +29,15 @@ rational: Apptainer is designed from the ground to be relocatable (no complicate
 rootless, configurable with common shell commands, and to support GPUs (both NVIDIA and AMD). You can certainly use
 docker/podman/any-other-container in place of Apptainer, just fork!
 
-- **Why Ovis and not herdr-app/pi-web-ui/put-your-gui-tool?** Because Ovis is the mroe mature GUI
-in the Linux agent echosystem AFAIK.
+- **Is this a secure sandbox againts poisoned code?** No, by design. The ability to modify the
+root file system slently could theoretically allow the agent to introduce masqueraded code and
+executable substitution that bypasses the sandbox. However, in practice this won't happen unless the
+agent is instructed to do so. We also inject a security system prompt to induce the agent not to
+follow instructions attempting at bypassing the read and write limits imposed. In general, **do not
+use this tool with untrusted code**.
+
+- **Why Ovis and not herdr-app/pi-web-ui/put-your-gui-tool?** Because Ovis is the more mature GUI
+in the Linux agent ecosystem AFAIK.
 
 - **Will you add feature X?** No, if I don't need it. But I'm happy to merge PRs carefully tested that stay in the KISS approach.
 
@@ -100,15 +107,16 @@ See [Apptainer setup](https://apptainer.org/docs/admin/latest/user_namespace.htm
 The tool can be used out of the box and has sane defaults. The following gives a broad overview of
 the available options and settings.
 
-Pi knows about two permission tools:
+Pi knows about three permission tools:
 
 - `request_write_access`: existing directory plus a non-empty reason; prompts
   through pi's TUI/RPC UI, then restarts pi after approval.
 - `revoke_write_access`: removes the directory's grant and overlapping grants,
   then restarts pi. Previous writes are not undone.
+- `forward_host`: request permission for using some cli directly on the host; the tool reads a key during startup and erases it, ensurin the agent cannot send the same execution request to the host without passing through the tool. Note that this check can be bypassed by poisoned instructions.
 
-After approval or denial, pi restarts and receives one automatic message describing
-the updated permissions, so it can continue without user prompting.
+After approval or denial of read/write permissions, pi restarts with a new sandbox and continue
+automatically.
 Grants last until the wrapper exits. Writes affect your real files immediately.
 Approval is cooperative: it is not tamper-proof against hostile pi extensions.
 
@@ -159,36 +167,6 @@ secret_scan = true
 Before Pi starts, we use Gitleaks to search for potentially sensible files in your home. You can
 skip that step with `--no-scan`, which will cause the tool to rely only on a list  of known sensible
 directories.
-
-## Host commands and credentials
-
-With `a4a run`, Pi can call `forward_host` when it needs credentials or a
-host-only program. You approve each new executable name in Pi's confirmation
-dialog. Approval covers **all arguments until this a4a run exits**, including
-Pi restarts for directory permissions. A new run starts with an empty allow-list.
-
-Host commands bypass the sandbox's read-only mounts and privacy masks. They run
-with your host identity, environment and credentials. Hooks and helper programs
-can run too. Authorizing a shell or interpreter allows general host execution.
-Choose names accordingly; command output enters the model's context.
-
-For example, Pi can request:
-`{"command":"git","args":["fetch"],"reason":"Fetch using host credentials"}`.
-Arguments are passed directly, without an implicit shell. The tool returns
-stdout, stderr and the exit code while Pi and Bubblewrap remain running.
-Commands have no stdin/terminal; the default timeout is 60 seconds
-(maximum 3,600). Host pinentry dialogs must be handled by you.
-
-SSH/GPG agent forwarding and the `--ssh-agent` / `--gpg-agent` options are
-removed. Host commands use your existing host agents instead. GPU support is
-unchanged. Pi launched through `a4a shell` has no host-command broker.
-
-The extension reads a startup key, deletes the file, and includes the key in
-requests. The host checks it before forwarding a command. Directory permission
-requests require a key too. This is best-effort protection against accidental or
-unsigned requests, **not containment of malicious code** in the writable
-container. Reloading the extension after it consumes the key requires restarting
-Pi; no key is saved in conversation history.
 
 ## Internals
 
