@@ -139,6 +139,43 @@ a4a build
 Use your actual state path if customized. This deletes system changes, not your
 host home. There is no overlay or undo for writes already made to the host.
 
+## Hidden sensitive files
+
+Pi cannot read the built-in sensitive home paths (SSH/GPG keys, cloud credentials,
+password stores, browser profiles and other credential files). Add home-relative
+paths in `config.toml`; your entries extend the built-in list:
+
+```toml
+denied_home_paths = ["private", ".config/my-service/token"]
+secret_scan = true
+```
+
+Before Pi starts, Gitleaks also scans regular home files **smaller than 500,000
+bytes**, with valid UTF-8 and no NUL bytes. Flagged files are hidden. Scanning is
+on by default; `secret_scan = false` disables scanning, not the built-in masks.
+Known denied folders and a4a's private state are excluded; symlinks are not
+traversed. Reports and temporary snapshots are discarded; findings are not sent
+to credential providers. Missing Gitleaks or scan failures stop startup rather
+than silently skipping protection. Large homes may take time and temporary disk
+space; the first implementation does not cache scans.
+
+When a hidden file is truly needed, Pi must call `request_read_access` with its
+path and reason. Approval restarts Pi and exposes that path read-only for the
+current session. A parent write grant does not unhide secrets. Other denied
+children remain hidden. SSH/GPG agent forwarding works without exposing key
+folders. Revoking directory access removes overlapping read grants too; revoking
+access cannot erase secrets already read by the model.
+
+**Limits:** this is a startup snapshot and path blocklist, not complete secret
+isolation. Binary/large files, non-UTF-8 files, symlink-only external trees, a4a's
+private settings, environment variables, hard-link copies and new/changed files
+may contain secrets outside scan coverage. Existing conversations may already
+contain credentials. Direct `a4a shell` is outside Pi's privacy sandbox.
+
+New images include pinned Gitleaks 8.24.2. Existing images need that version
+installed, the wrapper files updated (including `privacy.py`), and the saved
+launcher updated. Do not copy only `guard.py`.
+
 ## User credentials and agent forwarding
 
 Pi is instructed to use the launching user's configuration under `/home/agent`,
@@ -167,8 +204,8 @@ forwarded, never the main GPG agent socket. Pi receives a private GPG home with
 copies of public keyrings; private keys are not copied. Keyboxd-only public-key
 stores are not yet supported. Handle any confirmation or pinentry prompts on the
 host. Forwarding is a socket bind through both sandboxes, not a per-operation
-approval proxy. Directly readable credential files in the mounted home remain
-readable even when forwarding is off; this is not credential isolation.
+approval proxy. Other credential files outside the blocklist and scan coverage may remain
+readable even when forwarding is off; this is not complete credential isolation.
 
 New images include OpenSSH and GnuPG clients. Existing images need those clients
 installed from an ordinary `a4a shell`. Launcher defaults are copied only once:
