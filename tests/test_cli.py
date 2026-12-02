@@ -39,8 +39,10 @@ class CLIArgs(unittest.TestCase):
     def run_cli(self, *args, env=None, settings=None, state=True):
         self.write_settings(settings)
         overrides = dict(os.environ)
+        # Keep any inherited PYTHONPATH, so release tests can add built metadata.
         overrides.update({'XDG_CONFIG_HOME': str(self.config_home),
-                          'PYTHONPATH': str(ROOT / 'src')})
+                          'PYTHONPATH': os.pathsep.join(
+                              filter(None, [str(ROOT / 'src'), os.environ.get('PYTHONPATH')]))})
         for name, value in (env or {}).items():
             if value is None:
                 overrides.pop(name, None)
@@ -224,7 +226,8 @@ class CLIArgs(unittest.TestCase):
 
     def test_version_comes_from_package_metadata(self):
         overrides = dict(os.environ, XDG_CONFIG_HOME=str(self.config_home),
-                         PYTHONPATH=str(ROOT / 'src'))
+                         PYTHONPATH=os.pathsep.join(
+                             filter(None, [str(ROOT / 'src'), os.environ.get('PYTHONPATH')])))
         result = subprocess.run([sys.executable, '-c', CONSOLE, '--version'],
                                 capture_output=True, text=True, env=overrides)
         self.assertEqual(result.returncode, 0, result.stderr)
