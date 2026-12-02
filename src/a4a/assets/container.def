@@ -6,22 +6,18 @@ From: node:24-trixie
 
 %post
     apt-get update
-    apt-get install -y --no-install-recommends bubblewrap git openssh-client gnupg gitleaks ripgrep fd-find ca-certificates curl unzip python3 xauth libvulkan1 mesa-vulkan-drivers libxkbcommon0 libwayland-client0 libwayland-cursor0 libwayland-egl1 libx11-6 libxcursor1 libxi6 libxrandr2 libegl1 libgl1
+    apt-get install -y --no-install-recommends bubblewrap fish zsh git openssh-client gnupg gitleaks ripgrep fd-find ca-certificates curl unzip python3 xauth libvulkan1 mesa-vulkan-drivers libxkbcommon0 libwayland-client0 libwayland-cursor0 libwayland-egl1 libx11-6 libxcursor1 libxi6 libxrandr2 libegl1 libgl1
     ln -s /usr/bin/fdfind /usr/local/bin/fd
     fd --version
     rm -rf /var/lib/apt/lists/*
-    npm install -g @earendil-works/pi-coding-agent @oh-my-pi/pi-coding-agent bun
+    npm install -g @earendil-works/pi-coding-agent
     mv /usr/local/bin/pi /usr/local/bin/pi-real
     ln -s /opt/a4a/pi-wrapper/guard.py /usr/local/bin/pi
     chmod +x /opt/a4a/pi-wrapper/guard.py
     command -v pi
-    command -v omp
     mkdir -p /workspace /home/agent /opt/a4a /tmp/.X11-unix
     touch /tmp/a4a-wayland
     chmod 1777 /home/agent
-
-    # anything else you like, e.g.
-    apt install -y fish
 
 %environment
     export PATH=/usr/local/bin:$PATH
