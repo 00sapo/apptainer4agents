@@ -46,7 +46,7 @@ function setup({ notice, answer = true } = {}) {
 
 // The sandbox instructions reach the model, and both tools exist.
 const normal = setup();
-assert.deepEqual(Object.keys(normal.tools).sort(), ['request_write_access', 'revoke_write_access']);
+assert.deepEqual(Object.keys(normal.tools).sort(), ['request_read_access', 'request_write_access', 'revoke_write_access']);
 const prompt = await normal.handlers.before_agent_start({ systemPrompt: 'Original' });
 assert.match(prompt.systemPrompt, /Original/);
 assert.match(prompt.systemPrompt, /Bubblewrap/);
@@ -95,6 +95,15 @@ const revokeState = setup();
 await revokeState.tools.revoke_write_access.execute('id', { directory: '/home/agent/project', reason: 'done' }, null, null, revokeState.ctx);
 await revokeState.handlers.agent_end({}, revokeState.ctx);
 assert.equal(revokeState.request().action, 'revoke');
+
+// Sensitive reads require their own approval and restart request.
+const readState = setup();
+await readState.tools.request_read_access.execute('id', { directory: '/home/agent/.aws/config', reason: 'Read profile' }, null, null, readState.ctx);
+assert.equal(readState.confirmations, 1);
+assert.equal(readState.request(), null);
+await readState.handlers.agent_end({}, readState.ctx);
+assert.equal(readState.request().action, 'read');
+assert.equal(readState.request().approved, true);
 
 // Ordinary startup is silent.
 await normal.handlers.session_start({}, normal.ctx);
