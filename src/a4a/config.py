@@ -120,6 +120,6 @@ extra = [{extra}]
 
 # Additional home-relative files/directories hidden from Pi.
 denied_home_paths = {json.dumps(settings.denied_home_paths)}
-# Scan UTF-8 non-binary files smaller than 500,000 bytes with Gitleaks.
+# Use Gitleaks; hide findings in files smaller than 500,000 bytes with Gitleaks.
 secret_scan = {json.dumps(settings.secret_scan)}
 '''

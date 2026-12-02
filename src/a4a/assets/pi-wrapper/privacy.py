@@ -2,8 +2,6 @@
 import json
 import os
 from pathlib import Path
-import shutil
-import stat
 import subprocess
 import tempfile
 
@@ -40,63 +38,31 @@ def denied_paths(home, additions):
     return paths
 
 
-def scan_home(home, excluded):
-    """Scan a private snapshot; never print findings or execute home config.
-
-    No symlink traversal, devices, sockets, or files >= 500,000 bytes. NUL
-    bytes or invalid UTF-8 classify a file as binary. Unreadable regular files
-    abort startup rather than silently claiming complete coverage.
-    """
-    if not shutil.which('gitleaks'):
-        raise ValueError('Gitleaks is required; install it or explicitly set secret_scan = false')
-    found = set()
+def scan_home(home):
+    """One offline scan; keep only small-file paths, discard the redacted report."""
     with tempfile.TemporaryDirectory(prefix='a4a-secret-scan-') as tmp:
         root = Path(tmp)
-        snapshot = root / 'files'
-        snapshot.mkdir()
-        def walk_error(error):
-            raise error
-        for directory, dirs, files in os.walk(home, followlinks=False, onerror=walk_error):
-            base = Path(directory)
-            dirs[:] = [n for n in dirs if not (base / n).is_symlink() and
-                       not any(base / n == p or p in (base / n).parents for p in excluded)]
-            for name in files:
-                path = base / name
-                if any(path == p or p in path.parents for p in excluded):
-                    continue
-                info = path.lstat()
-                if not stat.S_ISREG(info.st_mode) or info.st_size >= MAX_BYTES:
-                    continue
-                with path.open('rb') as handle:
-                    data = handle.read(MAX_BYTES)
-                if len(data) >= MAX_BYTES or b'\0' in data:
-                    continue
-                try:
-                    data.decode('utf-8')
-                except UnicodeDecodeError:
-                    continue
-                target = snapshot / path.relative_to(home)
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(data)
         report = root / 'report.json'
         # Built-in rules only; don't load .gitleaks.toml or .gitleaksignore from home.
         env = {k: v for k, v in os.environ.items() if not k.startswith('GITLEAKS_')}
         config = root / 'rules.toml'
         config.write_text('[extend]\nuseDefault = true\n')
-        result = subprocess.run(['gitleaks', 'dir', str(snapshot), '--config', str(config),
-                                 '--ignore-gitleaks-allow', '--gitleaks-ignore-path', str(root / 'no-ignore'), '--no-banner',
+        result = subprocess.run(['gitleaks', 'detect', '--no-git', '--source', str(home), '--max-target-megabytes', '1', '--config', str(config),
+                                 '--no-banner',
                                  '--redact', '--exit-code', '0', '--report-format', 'json',
                                  '--report-path', str(report)], cwd=root, env=env,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if result.returncode != 0 or not report.exists():
             raise ValueError('Gitleaks scan failed; Pi was not started (secret_scan = false opts out)')
+        found = set()
         for finding in json.loads(report.read_text()):
             path = Path(finding['File'])
-            relative = path.relative_to(snapshot) if path.is_absolute() else path
-            if relative.is_absolute() or '..' in relative.parts:
+            path = path if path.is_absolute() else home / path
+            if not path.is_relative_to(home) or '..' in path.parts:
                 raise ValueError('Invalid Gitleaks report path')
-            found.add(home / relative)
-    return found
+            if path.is_file() and path.stat().st_size < MAX_BYTES:
+                found.add(path)
+        return found
 
 
 def aliases(path, home, cwd):

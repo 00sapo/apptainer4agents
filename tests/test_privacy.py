@@ -1,4 +1,3 @@
-import importlib.util
 import json
 from pathlib import Path
 import sys
@@ -38,34 +37,32 @@ class PrivacyTests(unittest.TestCase):
             self.assertNotIn(str(child), args)
             self.assertIn('--remount-ro', args)
 
+    def test_one_scan_filters_large_findings_and_ignores_home_config(self):
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d)
+            (home / 'text').write_text('secret')
+            (home / 'large').write_bytes(b'x' * 500_000)
+            def run(args, **kwargs):
+                self.assertIn(str(home), args)
+                self.assertIn('--no-git', args)
+                self.assertIn('--max-target-megabytes', args)
+                self.assertNotEqual(kwargs['cwd'], home)
+                self.assertNotIn('GITLEAKS_CONFIG', kwargs['env'])
+                Path(args[-1]).write_text(json.dumps([{'File': str(home / name)} for name in ('text', 'large')]))
+                return type('Result', (), {'returncode': 0})()
+            with patch.object(privacy.subprocess, 'run', side_effect=run):
+                self.assertEqual(privacy.scan_home(home), {home / 'text'})
+
+    def test_scan_error_fails_closed(self):
+        with patch.object(privacy.subprocess, 'run', return_value=type('Result', (), {'returncode': 2})()):
+            with self.assertRaises(ValueError):
+                privacy.scan_home(Path('/unused'))
+
     def test_real_gitleaks_on_synthetic_secret(self):
-        if not privacy.shutil.which('gitleaks'):
+        import shutil
+        if not shutil.which('gitleaks'):
             self.skipTest('Gitleaks not installed')
         with tempfile.TemporaryDirectory() as d:
             home = Path(d)
             (home / 'test.env').write_text('STRIPE_API_KEY=sk_live_' + 'aB3dE6fG9hJ2kL5mN8pQ1rS4' + '\n')
-            self.assertEqual(privacy.scan_home(home, set()), {home / 'test.env'})
-
-    def test_scan_filters_and_never_uses_home_scanner_configuration(self):
-        with tempfile.TemporaryDirectory() as d:
-            home = Path(d)
-            (home / 'text').write_text('secret')
-            (home / 'binary').write_bytes(b'x\0x')
-            (home / 'large').write_bytes(b'x' * 500_000)
-            (home / 'link').symlink_to(home / 'text')
-            (home / '.ssh').mkdir()
-            (home / '.ssh/key').write_text('private')
-            def run(args, **kwargs):
-                snapshot = Path(args[2])
-                self.assertEqual([p.name for p in snapshot.iterdir()], ['text'])
-                self.assertNotEqual(kwargs['cwd'], home)
-                self.assertEqual(kwargs['env'].get('GITLEAKS_CONFIG'), None)
-                Path(args[-1]).write_text(json.dumps([{'File': str(snapshot / 'text')}]))
-                return type('Result', (), {'returncode': 0})()
-            with patch.object(privacy.shutil, 'which', return_value='/bin/gitleaks'), patch.object(privacy.subprocess, 'run', side_effect=run):
-                self.assertEqual(privacy.scan_home(home, {home / '.ssh'}), {home / 'text'})
-
-    def test_missing_scanner_fails_closed(self):
-        with patch.object(privacy.shutil, 'which', return_value=None):
-            with self.assertRaises(ValueError):
-                privacy.scan_home(Path('/unused'), set())
+            self.assertEqual(privacy.scan_home(home), {home / 'test.env'})

@@ -151,31 +151,29 @@ denied_home_paths = ["private", ".config/my-service/token"]
 secret_scan = true
 ```
 
-Before Pi starts, Gitleaks also scans regular home files **smaller than 500,000
-bytes**, with valid UTF-8 and no NUL bytes. Flagged files are hidden. Scanning is
-on by default; `secret_scan = false` disables scanning, not the built-in masks.
-Known denied folders and a4a's private state are excluded; symlinks are not
-traversed. Reports and temporary snapshots are discarded; findings are not sent
-to credential providers. Missing Gitleaks or scan failures stop startup rather
-than silently skipping protection. Large homes may take time and temporary disk
-space; the first implementation does not cache scans.
+Before Pi starts, one local Gitleaks scan flags secret-bearing files. Files
+smaller than 500,000 bytes are then hidden. Gitleaks handles binary detection;
+its scan limit is 1 MB (the smallest nonzero supported size), so it can inspect
+files between 500 KB and 1 MB too. A temporary redacted report is used only to
+extract paths, then deleted. There is no snapshot tree, cache or report archive.
+Scanning is enabled by default; `secret_scan = false` disables scanning, not the
+static blocklist. Missing Gitleaks or scan failures stop startup. Gitleaks's own
+rules, binary detection, directory exclusions and permissions limit coverage.
 
-When a hidden file is truly needed, Pi must call `request_read_access` with its
-path and reason. Approval restarts Pi and exposes that path read-only for the
-current session. A parent write grant does not unhide secrets. Other denied
-children remain hidden. SSH/GPG agent forwarding works without exposing key
-folders. Revoking directory access removes overlapping read grants too; revoking
-access cannot erase secrets already read by the model.
+Blocked paths stay blocked, including after parent write approvals. There is no
+read-access tool or private-key exposure workflow. If other blocked information
+is needed, Pi asks you to provide only the necessary information yourself, with
+a warning that it enters model context. SSH/GPG use explicitly forwarded sockets.
 
-**Limits:** this is a startup snapshot and path blocklist, not complete secret
-isolation. Binary/large files, non-UTF-8 files, symlink-only external trees, a4a's
-private settings, environment variables, hard-link copies and new/changed files
-may contain secrets outside scan coverage. Existing conversations may already
-contain credentials. Direct `a4a shell` is outside Pi's privacy sandbox.
+This is a startup scan and path blocklist, not complete secret isolation. Large
+or binary files, hard-link copies, symlink-only external trees, environment
+variables and files created after startup may still expose secrets. Existing
+conversations and private Pi settings may already contain credentials.
+`a4a shell` is outside Pi's privacy sandbox.
 
-New images include pinned Gitleaks 8.24.2. Existing images need that version
-installed, the wrapper files updated (including `privacy.py`), and the saved
-launcher updated. Do not copy only `guard.py`.
+The recipe installs Gitleaks through apt alongside the other tools. Existing
+images need that package installed. Package upgrades supply current launcher and
+wrapper code automatically on the next launch; active sessions are unchanged.
 
 ## User credentials and agent forwarding
 
