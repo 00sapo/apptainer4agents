@@ -107,7 +107,7 @@ def aliases(path, home, cwd):
     return result
 
 
-def mount_args(blocked, reads, home, cwd):
+def mount_args(blocked, home, cwd):
     args = []
     readonly_dirs = []
     # Parents first: a nested mask must never be undone by a later parent mount.
@@ -119,13 +119,6 @@ def mount_args(blocked, reads, home, cwd):
                 readonly_dirs.append(target)
             else:
                 args += ['--ro-bind', '/dev/null', str(target)]
-    for path in reads:
-        for target in sorted(aliases(path, home, cwd)):
-            args += ['--ro-bind', str(path), str(target)]
-        # A parent read approval must not expose other denied descendants.
-        descendants = {p for p in blocked if path in p.parents}
-        if descendants:
-            args += mount_args(descendants, [], home, cwd)
     for target in readonly_dirs:
         args += ['--remount-ro', str(target)]
     return args

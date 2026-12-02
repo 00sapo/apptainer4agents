@@ -124,7 +124,7 @@ def credential_args(control, home):
     return args
 
 
-def command(real, options, control, grants, blocked=(), reads=()):
+def command(real, options, control, grants, blocked=()):
     args = ['bwrap', '--die-with-parent', '--new-session', '--unshare-user',
             '--unshare-pid', '--unshare-ipc', '--unshare-uts', '--cap-drop', 'ALL',
             '--bind', '/', '/', '--proc', '/proc', '--dev', '/dev',
@@ -149,7 +149,7 @@ def command(real, options, control, grants, blocked=(), reads=()):
         args += ['--bind', shared, shared]
     for path in grants:
         args += ['--bind', str(path), str(path)]
-    args += privacy.mount_args(blocked, reads, home, Path.cwd())
+    args += privacy.mount_args(blocked, home, Path.cwd())
     args += credential_args(control, home)
     # The real socket is reachable through home aliases: hide both after grants.
     upstream = os.environ.get('HERDR_SOCKET_PATH')
@@ -217,7 +217,6 @@ def main(state=None):
         sys.exit('pi: agent and session directories are managed by a4a')
     roots = [Path.home().resolve(), Path.cwd().resolve()]
     grants = []
-    reads = []
     # Keep session logs after exit for recovery, never in the writable host home.
     state = Path(state or os.environ.get('A4A_PI_STATE', '/var/tmp/a4a-pi-sessions'))
     state.mkdir(mode=0o700, exist_ok=True)
@@ -244,7 +243,7 @@ def main(state=None):
             blocked |= privacy.scan_home(home, blocked | {state.resolve()})
     except (ValueError, OSError) as exc:
         sys.exit(f'pi: privacy setup failed: {exc}')
-    print(f'Privacy: {len(blocked)} paths hidden; explicit read approval required.', file=sys.stderr)
+    print(f'Privacy: {len(blocked)} paths hidden.', file=sys.stderr)
     bridge = None
     if os.environ.get('HERDR_SOCKET_PATH') and os.environ.get('HERDR_PANE_ID'):
         sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -255,7 +254,7 @@ def main(state=None):
     print(f'pi agent directory: {control / "agent"}', file=sys.stderr)
     print(f'pi session directory: {control / "agent/sessions"}', file=sys.stderr)
     while True:
-        result = run_child(command('/usr/local/bin/pi-real', options, control, grants, blocked, reads), control / 'request.json')
+        result = run_child(command('/usr/local/bin/pi-real', options, control, grants, blocked), control / 'request.json')
         request = control / 'request.json'
         if not request.is_file():
             if bridge:
@@ -266,19 +265,7 @@ def main(state=None):
         try:
             data = json.loads(request.read_text()[:8192])
             reason = reason_from(data)
-            if data.get('action') == 'read':
-                value = Path(data['directory']).expanduser()
-                if value.is_relative_to('/home/agent'):
-                    value = home / value.relative_to('/home/agent')
-                elif value.is_relative_to('/workspace'):
-                    value = Path.cwd() / value.relative_to('/workspace')
-                path = value.resolve(strict=True)
-                if not any(path == r or r in path.parents for r in [home.resolve(), Path.cwd().resolve()]):
-                    raise ValueError('Read access must be inside HOME or the project')
-                if not (path.is_dir() or path.is_file()):
-                    raise ValueError('Choose an existing file or directory')
-            else:
-                path = validate(data['directory'], roots)
+            path = validate(data['directory'], roots)
         except (ValueError, KeyError, OSError) as exc:
             print(f'Invalid write request: {exc}', file=sys.stderr)
             request.unlink(missing_ok=True)
@@ -289,17 +276,8 @@ def main(state=None):
             lock.close()
             sys.exit('pi: cannot safely resume: invalid session path in request')
         options = resume_options(options, session)
-        if data.get('action') == 'read':
-            if data.get('approved') is True:
-                reads.append(path)
-                notice = f'Read-only access was granted to {str(path)!r}. Other blocked paths remain hidden.'
-            else:
-                notice = f'Read access was denied for {str(path)!r}.'
-            (control / 'notice.txt').write_text(notice)
-            continue
         if data.get('action') == 'revoke':
             grants = revoke(grants, path)
-            reads = revoke(reads, path)
             (control / 'notice.txt').write_text(f'Write access was revoked for {str(path)!r} and overlapping grants.')
             continue
         # The extension obtained TUI/RPC confirmation before publishing the request.

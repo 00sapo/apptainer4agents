@@ -46,7 +46,7 @@ function setup({ notice, answer = true } = {}) {
 
 // The sandbox instructions reach the model, and both tools exist.
 const normal = setup();
-assert.deepEqual(Object.keys(normal.tools).sort(), ['request_read_access', 'request_write_access', 'revoke_write_access']);
+assert.deepEqual(Object.keys(normal.tools).sort(), ['request_write_access', 'revoke_write_access']);
 const prompt = await normal.handlers.before_agent_start({ systemPrompt: 'Original' });
 assert.match(prompt.systemPrompt, /Original/);
 assert.match(prompt.systemPrompt, /Bubblewrap/);
@@ -55,9 +55,8 @@ assert.match(prompt.systemPrompt, /install packages/);
 assert.match(prompt.systemPrompt, /request_write_access/);
 assert.match(prompt.systemPrompt, /revoke_write_access/);
 assert.match(prompt.systemPrompt, /never \/root's identity/);
-assert.match(prompt.systemPrompt, /host user's UID/);
-assert.match(prompt.systemPrompt, /--ssh-agent/);
-assert.match(prompt.systemPrompt, /preserve GNUPGHOME/);
+assert.match(prompt.systemPrompt, /Host UID switching/);
+assert.match(prompt.systemPrompt, /SSH_AUTH_SOCK and GNUPGHOME/);
 
 // Empty, missing, and non-string reasons fail without a prompt or request.
 for (const reason of [undefined, null, '', '  \n\t', 42]) {
@@ -95,15 +94,6 @@ const revokeState = setup();
 await revokeState.tools.revoke_write_access.execute('id', { directory: '/home/agent/project', reason: 'done' }, null, null, revokeState.ctx);
 await revokeState.handlers.agent_end({}, revokeState.ctx);
 assert.equal(revokeState.request().action, 'revoke');
-
-// Sensitive reads require their own approval and restart request.
-const readState = setup();
-await readState.tools.request_read_access.execute('id', { directory: '/home/agent/.aws/config', reason: 'Read profile' }, null, null, readState.ctx);
-assert.equal(readState.confirmations, 1);
-assert.equal(readState.request(), null);
-await readState.handlers.agent_end({}, readState.ctx);
-assert.equal(readState.request().action, 'read');
-assert.equal(readState.request().approved, true);
 
 // Ordinary startup is silent.
 await normal.handlers.session_start({}, normal.ctx);

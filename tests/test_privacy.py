@@ -23,21 +23,18 @@ class PrivacyTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 privacy.denied_paths(home, ['../escape'])
 
-    def test_masks_cover_aliases_and_parent_reads_keep_nested_denials(self):
+    def test_masks_cover_aliases(self):
         home = Path('/home/user')
-        args = privacy.mount_args({home / '.env'}, [], home, home)
-        self.assertIn('/home/agent/.env', args)
-        self.assertIn('/workspace/.env', args)
-        self.assertIn('/home/user/.env', args)
-        args = privacy.mount_args({home / '.env'}, [home], home, home)
-        self.assertEqual(args[-3:], ['--ro-bind', '/dev/null', '/workspace/.env'])
+        args = privacy.mount_args({home / '.env'}, home, home)
+        for alias in ('/home/agent/.env', '/workspace/.env', '/home/user/.env'):
+            self.assertIn(alias, args)
 
-    def test_nested_masks_do_not_create_mounts_inside_readonly_empty_dirs(self):
+    def test_nested_masks_are_redundant(self):
         with tempfile.TemporaryDirectory() as d:
             parent = Path(d)
             child = parent / 'file'
             child.write_text('secret')
-            args = privacy.mount_args({parent, child}, [], Path('/unrelated'), Path('/elsewhere'))
+            args = privacy.mount_args({parent, child}, Path('/unrelated'), Path('/elsewhere'))
             self.assertNotIn(str(child), args)
             self.assertIn('--remount-ro', args)
 
