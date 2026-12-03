@@ -112,7 +112,38 @@ Pi knows about three permission tools:
   through pi's TUI/RPC UI, then restarts pi after approval.
 - `revoke_write_access`: removes the directory's grant and overlapping grants,
   then restarts pi. Previous writes are not undone.
-- `forward_host`: request permission for using some cli directly on the host; the tool reads a key during startup and erases it, ensurin the agent cannot send the same execution request to the host without passing through the tool. Note that this check can be bypassed by poisoned instructions.
+- `forward_host`: run a CLI directly on the host without restarting Pi. Approval
+  defaults to **Allow once**. The UI shows the host-resolved executable, exact
+  argument array, canonical working directory and timeout before you choose.
+
+Host commands run outside the sandbox and privacy masks, with your credentials
+and write access. Output enters model context. The approval prompt shows risk
+estimates supplied by the calling LLM for all four choices (0–10). There are no
+fixed scores or fallback ratings. Missing or invalid scores stop the request.
+Estimates consider the command and permission reuse; they are not probabilities
+or safety guarantees, and the same LLM requesting execution can misjudge risk.
+Scores never grant permission or replace your approval.
+
+| Host approval | Permission |
+| --- | --- |
+| only once | This invocation only; no reusable permission. |
+| exact arguments for this session | Repeat the same executable, arguments, directory and timeout without asking. Changed scripts or configuration can change its behavior. |
+| this CLI with any argument for this session | Any arguments, directory and timeout for this executable. Tools such as `watch` may run arbitrary commands. Requires a second confirmation. |
+| deny | No execution or new permission; existing grants remain. |
+
+Here, “session” means the current a4a run, including Pi restarts.
+Even a one-time interpreter or script invocation can be dangerous. Host-side
+checks bind reusable grants to the selected absolute executable path and its
+resolved file identity. Changed executable identity requires fresh approval;
+this is not an immutable snapshot or protection against concurrent file changes.
+Changed arguments, directory or timeout require fresh approval unless you granted
+all-arguments access. Grants expire when a4a exits, including across Pi restarts
+within that run. Existing name-only grants are not accepted by the new protocol;
+start a fresh a4a run to use it.
+
+The extension reads and deletes a startup request key as a best-effort measure.
+This is cooperative approval, not isolation from hostile code in the Pi process.
+In particular, exact invocation approval does not freeze scripts or dependencies.
 
 After approval or denial of read/write permissions, pi restarts with a new sandbox and continue
 automatically.
