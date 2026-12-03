@@ -14,12 +14,28 @@ is meant to rely on existing well-tested tools for the heavy work, namely **Appt
 a containerization solution
 that is [super-efficient for CPU-heavy tasks](https://github.com/00sapo/Container-benchmarks), **Bubblewrap**, the container behind Flatpak and Anthropic's sandbox, and **Gitleaks**, a scanner of sensible credentials inside files.
 
-The core principle is to offer a starting tool that is adaptable, forkable, and modifiable. This is not a security tool against malicious code.
+The core principle is to offer a starting tool that is adaptable, forkable, and modifiable.
+
+**This is not a security tool against malicious code.**
 
 ## Why
 
 Existing sandboxing solutions are poor, complicated, and never suit your use-case. apptainer4agents
 is proof of concepts that can be easily forked and be adapted to your tool stack.
+
+## Features
+
+- Compatibility and integration guaranteed for [Herdr](https://github.com/herdrdev/herdr) and [Ovis](https://github.com/devswha/ovis).
+- `run` starts pi; `shell` opens an unrestricted container Bash.
+- Pi can install software in the writable container root; your real files stay read-only until approved.
+- Approval and revocation restart only pi, preserving its conversation.
+- Persistent container system, optional GPU, fakeroot by default.
+
+## Wanted PRs
+
+- Network sandbox
+- Other agents (codex, claude, omp, opencde, dsh, etc.)
+- Testing and integration of more herdr guis
 
 ## FAQ
 
@@ -40,19 +56,6 @@ in the Linux agent ecosystem AFAIK.
 
 - **Will you add feature X?** No, if I don't need it. But I'm happy to merge PRs carefully tested that stay in the KISS approach.
 
-## Features
-
-- Compatibility and integration guaranteed for [Herdr](https://github.com/herdrdev/herdr) and [Ovis](https://github.com/devswha/ovis).
-- `run` starts pi; `shell` opens an unrestricted container Bash.
-- Pi can install software in the writable container root; your real files stay read-only until approved.
-- Approval and revocation restart only pi, preserving its conversation.
-- Persistent container system, optional GPU, fakeroot by default.
-
-## Wanted PRs
-
-- Network sandbox
-- Other agents (codex, claude, omp, opencde, dsh, etc.)
-- Testing and integration of more herdr guis
 
 ## User guide
 
@@ -124,28 +127,11 @@ Estimates consider the command and permission reuse; they are not probabilities
 or safety guarantees, and the same LLM requesting execution can misjudge risk.
 Scores never grant permission or replace your approval.
 
-| Host approval | Permission |
-| --- | --- |
-| only once | This invocation only; no reusable permission. |
-| exact arguments for this session | Repeat the same executable, arguments, directory and timeout without asking. Changed scripts or configuration can change its behavior. |
-| this CLI with any argument for this session | Any arguments, directory and timeout for this executable. Tools such as `watch` may run arbitrary commands. Requires a second confirmation. |
-| deny | No execution or new permission; existing grants remain. |
-
-Here, “session” means the current a4a run, including Pi restarts.
-Even a one-time interpreter or script invocation can be dangerous. Host-side
-checks bind reusable grants to the selected absolute executable path and its
-resolved file identity. Changed executable identity requires fresh approval;
-this is not an immutable snapshot or protection against concurrent file changes.
-Changed arguments, directory or timeout require fresh approval unless you granted
-all-arguments access. Grants expire when a4a exits, including across Pi restarts
-within that run. Existing name-only grants are not accepted by the new protocol;
-start a fresh a4a run to use it.
-
 The extension reads and deletes a startup request key as a best-effort measure.
 This is cooperative approval, not isolation from hostile code in the Pi process.
 In particular, exact invocation approval does not freeze scripts or dependencies.
 
-After approval or denial of read/write permissions, pi restarts with a new sandbox and continue
+After approval or denial of read/write permissions, pi restarts with a new sandbox and continues
 automatically.
 Grants last until the wrapper exits. Writes affect your real files immediately.
 Approval is cooperative: it is not tamper-proof against hostile pi extensions.
