@@ -62,6 +62,87 @@ class SupervisorTests(unittest.TestCase):
         self.assertIn(['--bind', '/tmp/a4a-host-broker', '/run/a4a-host'],
                       [args[i:i+3] for i in range(len(args)-2)])
 
+    def test_bwrap_resize_info_fd_and_isolation(self):
+        from unittest.mock import MagicMock
+        args = self.g.command('/real/pi', [], Path('/control'), [])
+        child = MagicMock()
+        child.poll.return_value = 0
+        child.wait.return_value = 0
+        with tempfile.TemporaryDirectory() as d, \
+             patch.object(self.g.subprocess, 'Popen', return_value=child) as launch:
+            self.assertEqual(self.g.run_child(args, Path(d) / 'request'), 0)
+        argv = launch.call_args.args[0]
+        self.assertIn('--new-session', argv)
+        self.assertIn('--unshare-pid', argv)
+        self.assertEqual(argv[1], '--info-fd')
+        self.assertEqual(launch.call_args.kwargs['pass_fds'], (int(argv[2]),))
+
+    def test_resize_reaches_detached_session(self):
+        import os
+        import pty
+        import signal
+        import subprocess
+        import termios
+        import time
+
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            ready, seen = root / 'ready', root / 'seen'
+            # Model Bubblewrap: publish session-leader PID on info-fd, then
+            # fork the app so signalling only the leader would not suffice.
+            app = root / 'app.py'
+            app.write_text(
+                'import json,os,signal,sys,time\n'
+                'from pathlib import Path\n'
+                'os.setsid()\n'
+                'os.write(int(sys.argv[1]), json.dumps({"child-pid":os.getpid()}).encode())\n'
+                'if os.fork() == 0:\n'
+                f' signal.signal(signal.SIGWINCH, lambda *_: Path({str(seen)!r}).write_text(str(os.get_terminal_size(1))))\n'
+                f' Path({str(ready)!r}).write_text(str(os.getpgrp()))\n'
+                ' while True: time.sleep(.01)\n'
+                'os.wait()\n')
+            runner = root / 'runner.py'
+            runner.write_text(
+                'import importlib.util,sys,tempfile\n'
+                'from pathlib import Path\n'
+                f'spec=importlib.util.spec_from_file_location("guard", {str(test_pi_wrapper.SPEC.origin)!r})\n'
+                'g=importlib.util.module_from_spec(spec); spec.loader.exec_module(g)\n'
+                'with tempfile.TemporaryFile() as info:\n'
+                f' g.run_child([sys.executable,{str(app)!r},str(info.fileno())],Path({str(root / "request")!r}),resize_info=info)\n')
+            master, slave = pty.openpty()
+            termios.tcsetwinsize(slave, (24, 80))
+            previous = signal.getsignal(signal.SIGWINCH)
+            proc = subprocess.Popen([sys.executable, str(runner)], stdin=slave, stdout=slave, stderr=subprocess.PIPE)
+            try:
+                def wait_for(predicate):
+                    deadline = time.monotonic() + 5
+                    while time.monotonic() < deadline:
+                        if predicate():
+                            return
+                        if proc.poll() is not None:
+                            self.fail(proc.stderr.read().decode())
+                        time.sleep(.02)
+                    self.fail('Timed out waiting for detached-session resize')
+                wait_for(ready.exists)
+                for rows, cols in [(36, 110), (18, 60), (45, 140)]:
+                    termios.tcsetwinsize(slave, (rows, cols))
+                    wait_for(lambda: seen.exists() and f'columns={cols}, lines={rows}' in seen.read_text())
+                (root / 'request').write_text('{}')
+                proc.wait(timeout=5)
+                self.assertEqual(signal.getsignal(signal.SIGWINCH), previous)
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                proc.wait()
+                if ready.exists():
+                    try:
+                        os.killpg(int(ready.read_text()), signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                proc.stderr.close()
+                os.close(master)
+                os.close(slave)
+
     def test_external_stop(self):
         with tempfile.TemporaryDirectory() as d:
             request = Path(d) / 'request.json'
