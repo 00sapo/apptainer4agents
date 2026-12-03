@@ -25,14 +25,92 @@ class HostEscape(unittest.TestCase):
         data.update(overrides)
         return self.broker.handle(data)
 
-    def test_denial_then_approval_any_arguments_and_new_run(self):
-        with self.assertRaises(ValueError):
-            self.request()
-        result = self.request(approved=True)
+    def prepare(self, **overrides):
+        return self.request(action='prepare', **overrides)
+
+    def run_prepared(self, prepared, scope=None):
+        return self.broker.handle(dict(action='run', key=self.key,
+                                      token=prepared['token'], approval=scope))
+
+    def test_once_is_not_reusable_and_token_is_consumed(self):
+        prepared = self.prepare()
+        self.assertFalse(prepared['approved'])
+        result = self.run_prepared(prepared, 'once')
         self.assertEqual(result['stdout'], '$(not a shell); hello')
+        with self.assertRaises(ValueError):
+            self.run_prepared(prepared, 'once')
+        self.assertFalse(self.prepare()['approved'])
+
+    def test_exact_grants_bind_args_directory_timeout_and_executable(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as d:
+            prepared = self.prepare(directory=d)
+            self.run_prepared(prepared, 'exact')
+            self.assertTrue(self.prepare(directory=d)['approved'])
+            self.assertTrue(self.prepare(directory=d + '/.')['approved'])
+            self.assertFalse(self.prepare(directory=d, args=['different'])['approved'])
+            self.assertFalse(self.prepare(directory=d, timeout_seconds=1)['approved'])
+            self.assertFalse(self.prepare()['approved'])
+            with patch.object(host.shutil, 'which', return_value='/bin/ls'):
+                self.assertFalse(self.prepare(directory=d)['approved'])
+        self.assertFalse(host.Broker(self.key).exact)
+
+    def test_all_arguments_is_explicit_and_legacy_approval_is_rejected(self):
+        with self.assertRaises(ValueError):
+            self.request(approved=True)
+        self.run_prepared(self.prepare(), 'all')
+        prepared = self.prepare(args=['different'])
+        self.assertTrue(prepared['approved'])
+        self.assertEqual(self.run_prepared(prepared)['stdout'], 'different')
+        self.assertFalse(host.Broker(self.key).broad)
+
+    def test_fail_closed_and_run_cannot_replace_prepared_arguments(self):
+        for approval in (None, True, 'invalid'):
+            with self.assertRaises(ValueError):
+                self.run_prepared(self.prepare(), approval)
+        prepared = self.prepare()
+        result = self.broker.handle(dict(action='run', key=self.key,
+                                        token=prepared['token'], approval='once',
+                                        command='sh', args=['-c', 'false']))
         self.assertEqual(result['exit_code'], 0)
-        self.assertEqual(self.request(args=['different'])['stdout'], 'different')
-        self.assertFalse(host.Broker(self.key).allowed)
+        self.assertEqual(result['stdout'], '$(not a shell); hello')
+
+    def test_changed_executable_invalidates_prepared_request_and_grants(self):
+        from unittest.mock import patch
+        for scope in ('exact', 'all'):
+            with self.subTest(scope=scope), tempfile.TemporaryDirectory() as d:
+                executable = Path(d) / 'helper'
+                executable.write_text('#!/bin/sh\necho original\n')
+                executable.chmod(0o755)
+                with patch.object(host.shutil, 'which', return_value=str(executable)):
+                    self.run_prepared(self.prepare(), scope)
+                    prepared = self.prepare()
+                    self.assertTrue(prepared['approved'])
+                    executable.write_text('#!/bin/sh\necho replaced executable\n')
+                    with self.assertRaises(ValueError):
+                        self.run_prepared(prepared)
+                    self.assertFalse(self.prepare()['approved'])
+
+    def test_symlink_location_and_argv_zero_are_preserved(self):
+        import venv
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as d:
+            venv.EnvBuilder(with_pip=False, symlinks=True).create(d)
+            executable = Path(d) / 'bin/python'
+            with patch.object(host.shutil, 'which', return_value=str(executable)):
+                prepared = self.prepare(args=['-c', 'import sys; print(sys.prefix)'])
+                self.assertEqual(prepared['invocation']['executable'], str(executable))
+                self.assertEqual(self.run_prepared(prepared, 'once')['stdout'].strip(), d)
+
+    def test_short_options_without_broker_generated_scores(self):
+        prepared = self.prepare(command='printf', args=['ls'])
+        self.assertEqual(prepared['options'], [
+            dict(scope='once', label='only once'),
+            dict(scope='exact', label='exact arguments for this session'),
+            dict(scope='all', label='this CLI with any argument for this session'),
+        ])
+        self.assertIn('poisoned', prepared['warning'])
+        self.assertIn('expire when a4a exits', prepared['warning'])
 
     def test_key_required(self):
         for key in (None, '', 'wrong'):
@@ -42,16 +120,16 @@ class HostEscape(unittest.TestCase):
     def test_bare_name_only(self):
         for name in ['/bin/sh', '../sh', 'sh -c', 'echo;id']:
             with self.assertRaises(ValueError):
-                self.request(command=name, approved=True)
+                self.prepare(command=name)
 
     def test_streams_exit_and_timeout(self):
         from unittest.mock import patch
         with patch.object(host.subprocess, 'run', return_value=host.subprocess.CompletedProcess([], 3, b'out', b'err')) as run:
-            result = self.request(approved=True)
+            result = self.run_prepared(self.prepare(), 'once')
             self.assertEqual(result, {'stdout': 'out', 'stderr': 'err', 'exit_code': 3})
             self.assertEqual(run.call_args.kwargs['timeout'], 60)
         with patch.object(host.subprocess, 'run', side_effect=host.subprocess.TimeoutExpired('printf', 1)):
-            self.assertIn('timed out', self.request(timeout_seconds=1)['error'])
+            self.assertIn('timed out', self.run_prepared(self.prepare(timeout_seconds=1), 'once')['error'])
 
     def test_real_host_wrapper_bootstrap_and_cleanup(self):
         import subprocess
@@ -75,9 +153,11 @@ class HostEscape(unittest.TestCase):
             try:
                 with socket.socket(socket.AF_UNIX) as peer:
                     peer.connect(d + '/broker.sock')
-                    peer.sendall(json.dumps({'action': 'status', 'key': self.key}).encode() + b'\n')
+                    peer.sendall(json.dumps({'action': 'prepare', 'key': self.key,
+                                             'command': 'printf', 'args': []}).encode() + b'\n')
                     result = json.loads(peer.makefile('rb').readline())
-                    self.assertEqual(result['allowed'], [])
+                    self.assertFalse(result['approved'])
+                    self.assertTrue(Path(result['invocation']['executable']).is_absolute())
             finally:
                 server.shutdown()
                 server.server_close()
