@@ -72,18 +72,13 @@ class Settings(unittest.TestCase):
                 config.load(path)
             self.assertIn('config.toml', str(caught.exception))
 
-    def test_render_round_trips(self):
-        original = config.build({'root': False, 'gpu': 'amd', 'gui': 'both',
-                                 'extra': ['--bind', '/data:/data'],
-                                 'state': '/tmp/x'})
-        with tempfile.TemporaryDirectory() as d:
-            path = Path(d) / 'config.toml'
-            path.write_text(config.render(original))
-            again = config.load(path)
-        self.assertEqual((again.root, again.gpu, again.gui), (False, 'amd', 'both'))
-        self.assertEqual(again.extra, ['--bind', '/data:/data'])
-        self.assertEqual(again.state, '/tmp/x')
-
+    def test_shipped_config_parses_to_defaults(self):
+        shipped = config.load(ROOT / 'src/a4a/assets/config.toml')
+        defaults = config.Settings()
+        for name in ('root', 'writable', 'gpu', 'gui', 'extra',
+                     'denied_home_paths', 'secret_scan'):
+            self.assertEqual(getattr(shipped, name), getattr(defaults, name), name)
+        self.assertEqual(shipped.state_dir, defaults.state_dir)
 
 
 if __name__ == '__main__':

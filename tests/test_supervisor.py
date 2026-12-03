@@ -1,11 +1,20 @@
 import json
-import io
 from unittest.mock import patch
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 import test_pi_wrapper
+
+
+def publish_request(request, directory, **extra):
+    """Sign and publish the payload run_child would return for this turn."""
+    key = json.loads((request.parent / 'startup-key.json').read_text())['permission']
+    payload = {'directory': str(directory), 'reason': 'Run tests',
+               'session': str(request.parent.parent.parent / 'sessions/saved.jsonl'), **extra}
+    request.write_text(json.dumps({'key': key, **payload}))
+    return payload
+
 
 class SupervisorTests(unittest.TestCase):
     @classmethod
@@ -53,7 +62,32 @@ class SupervisorTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             request = Path(d) / 'request.json'
             code = 'import pathlib,time; pathlib.Path(%r).write_text("{}"); time.sleep(.2)' % str(request)
-            self.assertEqual(self.g.run_child([sys.executable, '-c', code], request, 'secret'), 0)
+            self.assertEqual(self.g.run_child([sys.executable, '-c', code], request, 'secret'), (0, None))
+            self.assertFalse(request.exists())
+
+    def test_signed_request_is_consumed_and_returned(self):
+        with tempfile.TemporaryDirectory() as d:
+            request = Path(d) / 'request.json'
+            request.write_text(json.dumps({'key': 'secret', 'reason': 'Run tests'}))
+            status, payload = self.g.run_child(
+                [sys.executable, '-c', 'import time; time.sleep(60)'], request, 'secret')
+            self.assertNotEqual(status, 0)
+            self.assertEqual(payload, {'reason': 'Run tests'})
+            self.assertFalse(request.exists())
+
+    def test_request_published_before_exit_is_applied(self):
+        from unittest.mock import MagicMock
+        with tempfile.TemporaryDirectory() as d:
+            request = Path(d) / 'request.json'
+            request.write_text(json.dumps({'key': 'secret', 'reason': 'Run tests'}))
+            # The child has already exited when the first poll would happen.
+            child = MagicMock()
+            child.poll.return_value = 0
+            child.wait.return_value = 0
+            with patch.object(self.g.subprocess, 'Popen', return_value=child), \
+                 tempfile.TemporaryFile() as info:
+                self.assertEqual(self.g.run_child([sys.executable, '-c', 'pass'], request, 'secret', info),
+                                 (0, {'reason': 'Run tests'}))
             self.assertFalse(request.exists())
 
     def test_host_broker_restored_in_private_run(self):
@@ -70,7 +104,7 @@ class SupervisorTests(unittest.TestCase):
         child.wait.return_value = 0
         with tempfile.TemporaryDirectory() as d, \
              patch.object(self.g.subprocess, 'Popen', return_value=child) as launch:
-            self.assertEqual(self.g.run_child(args, Path(d) / 'request'), 0)
+            self.assertEqual(self.g.run_child(args, Path(d) / 'request', 'secret'), (0, None))
         argv = launch.call_args.args[0]
         self.assertIn('--new-session', argv)
         self.assertIn('--unshare-pid', argv)
@@ -108,7 +142,7 @@ class SupervisorTests(unittest.TestCase):
                 f'spec=importlib.util.spec_from_file_location("guard", {str(test_pi_wrapper.SPEC.origin)!r})\n'
                 'g=importlib.util.module_from_spec(spec); spec.loader.exec_module(g)\n'
                 'with tempfile.TemporaryFile() as info:\n'
-                f' g.run_child([sys.executable,{str(app)!r},str(info.fileno())],Path({str(root / "request")!r}),resize_info=info)\n')
+                f' g.run_child([sys.executable,{str(app)!r},str(info.fileno())],Path({str(root / "request")!r}),"secret",resize_info=info)\n')
             master, slave = pty.openpty()
             termios.tcsetwinsize(slave, (24, 80))
             previous = signal.getsignal(signal.SIGWINCH)
@@ -127,7 +161,7 @@ class SupervisorTests(unittest.TestCase):
                 for rows, cols in [(36, 110), (18, 60), (45, 140)]:
                     termios.tcsetwinsize(slave, (rows, cols))
                     wait_for(lambda: seen.exists() and f'columns={cols}, lines={rows}' in seen.read_text())
-                (root / 'request').write_text('{}')
+                (root / 'request').write_text('{"key": "secret"}')
                 proc.wait(timeout=5)
                 self.assertEqual(signal.getsignal(signal.SIGWINCH), previous)
             finally:
@@ -146,9 +180,10 @@ class SupervisorTests(unittest.TestCase):
     def test_external_stop(self):
         with tempfile.TemporaryDirectory() as d:
             request = Path(d) / 'request.json'
-            code = 'import pathlib,time; pathlib.Path(%r).write_text("{}"); time.sleep(60)' % str(request)
-            result = self.g.run_child([sys.executable, '-c', code], request)
-            self.assertNotEqual(result, 0)
+            code = 'import pathlib,time; pathlib.Path(%r).write_text(\'{"key": "secret", "reason": "stop"}\'); time.sleep(60)' % str(request)
+            status, payload = self.g.run_child([sys.executable, '-c', code], request, 'secret')
+            self.assertNotEqual(status, 0)
+            self.assertEqual(payload, {'reason': 'stop'})
 
     def test_session_flags_preserved(self):
         args = self.g.command('/real/pi', ['-c', '--model', 'test'], Path('/tmp/control'), [])
@@ -161,41 +196,91 @@ class SupervisorTests(unittest.TestCase):
         self.assertEqual(self.g.resume_options(['-c', '--model', 'test'], '/saved.jsonl'),
                          ['--model', 'test', '--session', '/saved.jsonl'])
 
-    def test_approval_and_denial_restart_flow(self):
-        for answer, allowed in [('yes\n', True), ('no\n', False)]:
-            with self.subTest(answer=answer), tempfile.TemporaryDirectory() as d:
+    def run_main(self, state, directory, child):
+        """Run main() with a stubbed child runner and no host state."""
+        with patch.object(self.g.shutil, 'which', return_value='/bin/bwrap'), \
+             patch.object(self.g, 'run_child', side_effect=child), \
+             patch.object(self.g, 'advertise_supervisor'), \
+             patch.object(self.g, 'seed_agent', side_effect=lambda source, target: target.mkdir()), \
+             patch.dict(self.g.os.environ, {'HERDR_SOCKET_PATH': '', 'A4A_SECRET_SCAN': 'no'}), \
+             patch.object(self.g.Path, 'cwd', return_value=directory), \
+             patch.object(sys, 'argv', ['pi', '-c', '--model', 'test']):
+            return self.g.main(state)
+
+    def test_write_grant_restart_and_unapproved_rejection(self):
+        for published, allowed in [({'approved': True}, True),
+                                   ({'approved': False}, False), ({}, False)]:
+            with self.subTest(published=published), tempfile.TemporaryDirectory() as d:
                 state = Path(d) / 'state'
                 directory = Path(d) / 'project'
                 directory.mkdir()
-                calls = []
-                def child(args, request, permission_key=None):
+                calls, granted = [], []
+                def child(args, request, permission_key):
                     calls.append(args)
                     if len(calls) == 1:
-                        key = json.loads((request.parent / 'startup-key.json').read_text())['permission']
-                        request.write_text(json.dumps({'directory': str(directory), 'key': key,
-                            'reason': 'Run tests', 'approved': allowed, 'session': '/run/a4a-pi/sessions/saved.jsonl'}))
-                    return 0
-                original_open = open
-                class Terminal(io.StringIO):
-                    def write(self, text):
-                        return len(text)
-                def opener(path, *args, **kwargs):
-                    if str(path) == '/dev/tty':
-                        self.assertIn(args[0], ('r', 'w'), 'TTY must use separate read/write handles')
-                        return Terminal(answer)
-                    return original_open(path, *args, **kwargs)
-                with patch.object(self.g.shutil, 'which', return_value='/bin/bwrap'), \
-                     patch.object(self.g, 'run_child', side_effect=child), \
-                     patch.object(self.g, 'advertise_supervisor'), \
-                     patch.object(self.g, 'seed_agent', side_effect=lambda source, target: target.mkdir()), \
-                     patch.dict(self.g.os.environ, {'HERDR_SOCKET_PATH': '', 'A4A_SECRET_SCAN': 'no'}), \
-                     patch.object(self.g.Path, 'cwd', return_value=directory), \
-                     patch.object(sys, 'argv', ['pi', '-c', '--model', 'test']), \
-                     patch('builtins.open', side_effect=opener):
-                    self.assertEqual(self.g.main(state), 0)
+                        granted.append(publish_request(request, directory, **published))
+                        return 0, granted[-1]
+                    return 0, None
+                self.assertEqual(self.run_main(state, directory, child), 0)
                 self.assertEqual(len(calls), 2)
-                self.assertIn('/run/a4a-pi/sessions/saved.jsonl', calls[1])
+                self.assertIn(granted[0]['session'], calls[1])
                 self.assertIn('test', calls[1])
-                pairs = list(zip(calls[1], calls[1][1:], calls[1][2:]))
-                writable = any(a == '--bind' and b == str(directory) for a, b, _ in pairs)
-                self.assertEqual(writable, allowed)
+                triples = [calls[1][i:i+3] for i in range(len(calls[1])-2)]
+                self.assertEqual(['--bind', str(directory), str(directory)] in triples, allowed)
+
+    def test_revoke_after_grant_removes_write_access(self):
+        with tempfile.TemporaryDirectory() as d:
+            state = Path(d) / 'state'
+            directory = Path(d) / 'project'
+            directory.mkdir()
+            calls = []
+            def child(args, request, permission_key):
+                calls.append(args)
+                if len(calls) == 1:
+                    return 0, publish_request(request, directory, approved=True)
+                if len(calls) == 2:
+                    # Revocation is not gated on the extension's approval field.
+                    return 0, publish_request(request, directory, action='revoke')
+                return 0, None
+            self.assertEqual(self.run_main(state, directory, child), 0)
+            self.assertEqual(len(calls), 3)
+            write = ['--bind', str(directory), str(directory)]
+            self.assertIn(write, [calls[1][i:i+3] for i in range(len(calls[1])-2)])
+            self.assertNotIn(write, [calls[2][i:i+3] for i in range(len(calls[2])-2)])
+            self.assertIn(['--ro-bind', str(directory), str(directory)],
+                          [calls[2][i:i+3] for i in range(len(calls[2])-2)])
+            self.assertIn('revoked', next(state.glob('*/runs/*/notice.txt')).read_text())
+
+    def test_invalid_session_fails_fast(self):
+        with tempfile.TemporaryDirectory() as d:
+            state = Path(d) / 'state'
+            directory = Path(d) / 'project'
+            directory.mkdir()
+            outside = Path(d) / 'outside'
+            outside.mkdir()
+            calls = []
+            def child(args, request, permission_key):
+                calls.append(args)
+                if len(calls) > 1:
+                    return 0, None
+                return 0, publish_request(request, directory, approved=True,
+                                          session=str(outside / 'saved.jsonl'))
+            with self.assertRaises(SystemExit) as exit:
+                self.run_main(state, directory, child)
+            self.assertIn('cannot safely resume', str(exit.exception))
+            self.assertEqual(len(calls), 1)
+
+    def test_invalid_directory_restarts_read_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            state = Path(d) / 'state'
+            directory = Path(d) / 'project'
+            directory.mkdir()
+            calls = []
+            def child(args, request, permission_key):
+                calls.append(args)
+                if len(calls) == 1:
+                    return 0, publish_request(request, directory / 'missing', approved=True)
+                return 0, None
+            self.assertEqual(self.run_main(state, directory, child), 0)
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(list(state.glob('*/runs/*/notice.txt')), [])

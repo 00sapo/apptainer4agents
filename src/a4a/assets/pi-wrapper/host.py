@@ -56,12 +56,7 @@ class Broker:
         if len(self.pending) > 256:
             del self.pending[next(iter(self.pending))]
         return dict(token=token, invocation=invocation,
-                    approved=exact in self.exact or identity in self.broad,
-                    options=[
-                        dict(scope='once', label='only once'),
-                        dict(scope='exact', label='exact arguments for this session'),
-                        dict(scope='all', label='this CLI with any argument for this session'),
-                    ], warning='Exact arguments do not freeze scripts or config. Reusable grants can be exploited by poisoned requests. All grants expire when a4a exits.')
+                    approved=exact in self.exact or identity in self.broad)
 
     def handle(self, data):
         if data.get('key') != self.key:

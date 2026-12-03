@@ -1,5 +1,4 @@
 """Read and validate config.toml; the launcher receives only checked values."""
-import json
 import os
 from pathlib import Path
 import tomllib
@@ -89,37 +88,3 @@ def load(path):
         return build(data)
     except Failure as error:
         raise Failure(f'{path}: {error}') from error
-
-
-def render(settings):
-    """Write settings back as commented TOML."""
-    extra = ', '.join(json.dumps(a) for a in settings.extra)
-    return f'''\
-# a4a settings. Plain data: nothing here is executed.
-# Every key is optional; the defaults shown below apply when a key is absent.
-
-# Run with fakeroot. Equivalent to --no-root when false.
-root = {json.dumps(settings.root)}
-
-# Writable container system filesystem. Home and project stay writable either way.
-writable = {json.dumps(settings.writable)}
-
-# GPU passthrough: "none", "nvidia", or "amd".
-# A build records its own choice; this value applies before the first build.
-gpu = {json.dumps(settings.gpu)}
-
-# Display sharing: "auto", "none", "x11", "wayland", or "both".
-# "auto" and "both" skip the displays this shell cannot reach.
-gui = {json.dumps(settings.gui)}
-
-# Persistent environment location.
-state = {json.dumps(settings.state)}
-
-# Extra Apptainer arguments, placed before the image.
-extra = [{extra}]
-
-# Additional home-relative files/directories hidden from Pi.
-denied_home_paths = {json.dumps(settings.denied_home_paths)}
-# Use Gitleaks; hide findings in files smaller than 500,000 bytes with Gitleaks.
-secret_scan = {json.dumps(settings.secret_scan)}
-'''

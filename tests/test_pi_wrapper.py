@@ -84,7 +84,7 @@ class GuardTests(unittest.TestCase):
                 self.assertEqual(self.g.session_control(project), first)
 
     def test_identity_without_forwarding(self):
-        args = self.g.credential_args(Path('/control'), Path('/user'))
+        args = self.g.credential_args(Path('/user'))
         self.assertNotIn('--bind', args)
         self.assertIn('/user/.gitconfig', args)
         self.assertIn('HOME', args)
@@ -142,6 +142,57 @@ class GuardTests(unittest.TestCase):
                 self.assertLess(mask, next(i for i in range(len(args)-2)
                     if args[i:i+3] == ['--bind', str(control), str(control)]))
 
+    def test_saved_session_must_stay_in_shared_store(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            project = root / 'project'
+            project.mkdir()
+            control = project / 'runs/run-one'
+            control.mkdir(parents=True)
+            (control / 'agent').mkdir()
+            self.g.link_sessions(project, control)
+            link = control / 'agent/sessions'
+            store = (project / 'sessions').resolve()
+            saved = str(store / 'saved.jsonl')
+            self.assertTrue(link.is_symlink())
+            self.assertEqual(self.g.session_file(saved, store), saved)
+            self.assertEqual(self.g.session_file(str(store / 'nested/../saved.jsonl'), store), saved)
+            # Pi reports the same-path control directory, which links to the store.
+            self.assertEqual(self.g.session_file(str(link / 'saved.jsonl'), store), saved)
+            outside = root / 'other-run/agent/sessions'
+            outside.mkdir(parents=True)
+            (root / 'alias').symlink_to(outside, target_is_directory=True)
+            for value in (str(outside / 'saved.jsonl'),
+                          str(root / 'alias/saved.jsonl'),
+                          str(root / 'project/sessions-evil/saved.jsonl'),
+                          str(root / 'project/sessions'),
+                          '/run/a4a-pi/agent/sessions/saved.jsonl',
+                          str(store / 'saved.txt'), '', None, 42):
+                with self.assertRaises(ValueError, msg=value):
+                    self.g.session_file(value, store)
+
+    def test_herdr_socket_masked_through_every_alias(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d)
+            with patch.dict(self.g.os.environ, {'A4A_HOST_HOME': str(home),
+                                                'HERDR_SOCKET_PATH': str(home / 'herdr.sock')}), \
+                 patch.object(self.g.Path, 'cwd', return_value=home):
+                args = self.g.command('/real/pi', [], Path('/tmp/control'), [])
+            triples = [args[i:i+3] for i in range(len(args)-2)]
+            for alias in (home / 'herdr.sock', Path('/home/agent/herdr.sock'),
+                          Path('/workspace/herdr.sock')):
+                self.assertIn(['--ro-bind', '/dev/null', str(alias)], triples)
+        outside = '/run/user/1000/herdr/socket'
+        with patch.dict(self.g.os.environ, {'A4A_HOST_HOME': '/home/user',
+                                            'HERDR_SOCKET_PATH': outside}), \
+             patch.object(self.g.Path, 'cwd', return_value=Path('/project')):
+            args = self.g.command('/real/pi', [], Path('/tmp/control'), [])
+        triples = [args[i:i+3] for i in range(len(args)-2)]
+        self.assertIn(['--ro-bind', '/dev/null', outside], triples)
+        self.assertNotIn(['--ro-bind', '/dev/null', '/home/agent' + outside], triples)
+        self.assertNotIn(['--ro-bind', '/dev/null', '/workspace' + outside], triples)
+
     def test_private_agent_state(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
@@ -180,8 +231,3 @@ class GuardTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.g.reason_from({})
         self.assertEqual(self.g.reason_from({'reason': '  Run tests  '}), 'Run tests')
-
-    def test_approval_default_deny(self):
-        self.assertFalse(self.g.approved(''))
-        self.assertFalse(self.g.approved('no'))
-        self.assertTrue(self.g.approved('yes'))

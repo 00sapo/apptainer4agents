@@ -120,17 +120,25 @@ class CLIArgs(unittest.TestCase):
         self.assertFalse((self.state / 'home/.pi/agent/deltabox.json').exists())
 
     def test_saved_gpu(self):
-        (self.state / 'build-defaults').write_text('pi\nnvidia\n')
-        args = self.argv('run')
-        self.assertEqual(args[-2:], ['/usr/bin/python3', '/opt/a4a/pi-wrapper/guard.py'])
-        self.assertIn('--nv', args)
-        self.assertNotIn('--nv', self.argv('--gpu', 'none', 'run'))
+        for saved in ('nvidia\n', 'pi\nnvidia\n', 'pi\nnvidia', 'nvidia\n\n\n'):
+            with self.subTest(saved=saved):
+                (self.state / 'build-defaults').write_text(saved)
+                args = self.argv('run')
+                self.assertEqual(args[-2:], ['/usr/bin/python3', '/opt/a4a/pi-wrapper/guard.py'])
+                self.assertIn('--nv', args)
+                self.assertNotIn('--nv', self.argv('--gpu', 'none', 'run'))
+
+    def test_saved_gpu_rejects_unknown_value(self):
+        (self.state / 'build-defaults').write_text('pi\nbogus\n')
+        result = self.run_cli('run')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('invalid saved GPU choice', result.stderr)
 
     def test_build_saves_choices(self):
         (self.state / 'rootfs').rmdir()
         args = self.argv('--gpu', 'amd', 'build')
         self.assertNotIn('--build-arg', args)
-        self.assertEqual((self.state / 'build-defaults').read_text(), 'pi\namd\n')
+        self.assertEqual((self.state / 'build-defaults').read_text(), 'amd\n')
 
     def test_no_root(self):
         args = self.argv('--no-root', 'shell', '--', '-c', 'pi --version')

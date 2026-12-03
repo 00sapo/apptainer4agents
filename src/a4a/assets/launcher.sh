@@ -2,13 +2,12 @@
 set -euo pipefail
 # Implementation files come from the installed Python package.
 BASE=$A4A_ASSETS
-# Settings arrive as validated values from the CLI (config.toml). Running this
-# file directly falls back to the same defaults.
-ROOT=${A4A_ROOT:-yes}
-WRITABLE=${A4A_WRITABLE:-yes}
-GPU=${A4A_GPU:-nvidia}
-GUI=${A4A_GUI:-auto}
-STATE=${A4A_STATE:-${XDG_DATA_HOME:-$HOME/.local/share}/apptainer4agents}
+# Settings arrive as validated values from the CLI (config.toml).
+ROOT=$A4A_ROOT
+WRITABLE=$A4A_WRITABLE
+GPU=$A4A_GPU
+GUI=$A4A_GUI
+STATE=$A4A_STATE
 EXTRA=()
 if [[ -n ${A4A_EXTRA:-} ]]; then
     mapfile -t EXTRA <<< "$A4A_EXTRA"
@@ -86,13 +85,17 @@ if [[ $ACTION == build ]]; then
     (($# == 0)) || die 'build takes no program arguments'
     [[ ! -e $IMAGE ]] || die "sandbox already exists: $IMAGE (will not overwrite)"
     cd -- "$BASE"
-    # Save validated values as data, without executing them on later launches.
-    printf '%s\n' pi "$GPU" > "$STATE/build-defaults"
+    # Save the validated value as data, without executing it on later launches.
+    printf '%s\n' "$GPU" > "$STATE/build-defaults"
     exec apptainer build --fakeroot --sandbox "$IMAGE" container.def
 fi
 [[ -d $IMAGE ]] || die 'run a4a build first'
 if [[ -f $STATE/build-defaults ]]; then
-    { read -r HERDR; read -r BUILD_GPU; } < "$STATE/build-defaults"
+    # Older runs saved "pi" and the GPU on two lines; the last non-empty line wins.
+    BUILD_GPU=
+    while IFS= read -r saved || [[ -n $saved ]]; do
+        [[ -z $saved ]] || BUILD_GPU=$saved
+    done < "$STATE/build-defaults"
     case $BUILD_GPU in none|nvidia|amd) ;; *) die 'invalid saved GPU choice';; esac
     [[ $GPU_OVERRIDE == yes ]] || GPU=$BUILD_GPU
 fi
@@ -119,26 +122,22 @@ args+=(--bind "$PROJECT:/workspace" --pwd "$PROJECT")
 # Same-path state is readable by host Ovis.
 mkdir -p "$STATE/pi" "$IMAGE$STATE/pi"
 args+=(--bind "$STATE/pi:$STATE/pi" --env "A4A_PI_STATE=$STATE/pi" --env "A4A_STATE=$STATE" --env "A4A_HOST_HOME=$HOST_HOME")
-args+=(--env "A4A_DENIED_HOME_PATHS=${A4A_DENIED_HOME_PATHS:-[]}" --env "A4A_SECRET_SCAN=${A4A_SECRET_SCAN:-yes}")
+args+=(--env "A4A_DENIED_HOME_PATHS=$A4A_DENIED_HOME_PATHS" --env "A4A_SECRET_SCAN=$A4A_SECRET_SCAN")
 for name in HERDR_ENV HERDR_PANE_ID HERDR_TAB_ID HERDR_WORKSPACE_ID HERDR_SOCKET_PATH TERM_PROGRAM; do
     [[ -z ${!name:-} ]] || args+=(--env "$name=${!name}")
 done
 case $GPU in nvidia) args+=(--nv);; amd) args+=(--rocm);; esac
-# Resolve display sharing into two independent requests. "auto" takes what this
-# shell can reach; "both" wants every backend but skips the absent ones.
+# Resolve display sharing into two independent requests. "auto" and "both"
+# share what they can reach; "both" also reports a shell with no display at all.
 share_x11=no
 share_wayland=no
 case $GUI in
-    auto)
+    auto|both)
         [[ -z ${DISPLAY:-} ]] || share_x11=yes
-        [[ -z ${WAYLAND_DISPLAY:-} ]] || share_wayland=yes;;
-    both)
-        share_x11=yes
-        share_wayland=yes
-        [[ -n ${DISPLAY:-} ]] || share_x11=no
-        [[ -n ${WAYLAND_DISPLAY:-} ]] || share_wayland=no
-        [[ $share_x11$share_wayland != nono ]] ||
-            printf 'a4a: no display found; running without GUI sharing\n' >&2;;
+        [[ -z ${WAYLAND_DISPLAY:-} ]] || share_wayland=yes
+        if [[ $GUI == both && $share_x11$share_wayland == nono ]]; then
+            printf 'a4a: no display found; running without GUI sharing\n' >&2
+        fi;;
     x11) share_x11=yes;;
     wayland) share_wayland=yes;;
 esac

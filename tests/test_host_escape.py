@@ -102,15 +102,9 @@ class HostEscape(unittest.TestCase):
                 self.assertEqual(prepared['invocation']['executable'], str(executable))
                 self.assertEqual(self.run_prepared(prepared, 'once')['stdout'].strip(), d)
 
-    def test_short_options_without_broker_generated_scores(self):
+    def test_prepare_returns_only_token_invocation_and_approval(self):
         prepared = self.prepare(command='printf', args=['ls'])
-        self.assertEqual(prepared['options'], [
-            dict(scope='once', label='only once'),
-            dict(scope='exact', label='exact arguments for this session'),
-            dict(scope='all', label='this CLI with any argument for this session'),
-        ])
-        self.assertIn('poisoned', prepared['warning'])
-        self.assertIn('expire when a4a exits', prepared['warning'])
+        self.assertEqual(sorted(prepared), ['approved', 'invocation', 'token'])
 
     def test_key_required(self):
         for key in (None, '', 'wrong'):

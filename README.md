@@ -118,6 +118,8 @@ Pi knows about three permission tools:
 - `forward_host`: run a CLI directly on the host without restarting Pi. Approval
   defaults to **Allow once**. The UI shows the host-resolved executable, exact
   argument array, canonical working directory and timeout before you choose.
+  You may instead allow that exact invocation for the rest of the run, or any
+  arguments for that executable; the broad choice needs a second confirmation.
 
 Host commands run outside the sandbox and privacy masks, with your credentials
 and write access. Output enters model context. The approval prompt shows risk
@@ -131,8 +133,8 @@ The extension reads and deletes a startup request key as a best-effort measure.
 This is cooperative approval, not isolation from hostile code in the Pi process.
 In particular, exact invocation approval does not freeze scripts or dependencies.
 
-After approval or denial of read/write permissions, pi restarts with a new sandbox and continues
-automatically.
+After a write grant or a revocation, pi restarts with a new sandbox and continues
+automatically. Denying a request keeps the current run unchanged.
 Grants last until the wrapper exits. Writes affect your real files immediately.
 Approval is cooperative: it is not tamper-proof against hostile pi extensions.
 
@@ -209,7 +211,6 @@ to be verified. Existing old sessions are not migrated to the new host state.
 Checks:
 
 ```sh
-scripts/sync-assets.py  # after editing assets outside the package
 bash -n src/a4a/assets/launcher.sh src/a4a/assets/bootstrap.sh
 python3 -m unittest discover -s tests -v
 node tests/test_request.mjs
@@ -227,6 +228,5 @@ License: GNU General Public License v3.0 or later. See [LICENSE](LICENSE).
 ## Release
 
 ```sh
-uv run scripts/sync-assets.py        # copy edited assets into the package
 uv run scripts/release.py patch # or minor or major
 ```

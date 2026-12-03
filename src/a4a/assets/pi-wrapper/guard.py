@@ -29,10 +29,6 @@ def revoke(grants, path):
     return [g for g in grants if g != path and g not in path.parents and path not in g.parents]
 
 
-def approved(answer):
-    return answer.strip().lower() == 'yes'
-
-
 def validate(value, roots):
     path = Path(value).expanduser().resolve(strict=True)
     if not path.is_dir() or not any(path == r or r in path.parents for r in roots):
@@ -82,9 +78,19 @@ def link_sessions(project, control):
     """Share project transcripts, not settings, requests, notices or sockets."""
     sessions = project / 'sessions'
     sessions.mkdir(exist_ok=True)
-    for link in (control / 'sessions', control / 'agent/sessions'):
-        if not link.exists():
-            link.symlink_to(sessions, target_is_directory=True)
+    link = control / 'agent/sessions'
+    if not link.exists():
+        link.symlink_to(sessions, target_is_directory=True)
+
+
+def session_file(value, store):
+    """Accept a saved transcript only inside the shared store."""
+    if not isinstance(value, str) or not value:
+        raise ValueError('Choose a saved session file')
+    path = Path(value).resolve()
+    if path.suffix != '.jsonl' or not (path == store or store in path.parents):
+        raise ValueError('Choose a saved session inside the shared session store')
+    return str(path)
 
 
 def advertise_supervisor(control):
@@ -105,7 +111,7 @@ def advertise_supervisor(control):
     os.execve(sys.executable, ['pi', str(Path(__file__).resolve()), *sys.argv[1:]], env)
 
 
-def credential_args(control, home):
+def credential_args(home):
     """Preserve user identity, without forwarding credential-agent sockets."""
     return ['--setenv', 'HOME', str(home),
             '--setenv', 'GIT_CONFIG_GLOBAL', str(home / '.gitconfig'),
@@ -158,18 +164,18 @@ def command(real, options, control, grants, blocked=()):
             args += ['--tmpfs', str(path)]
     args += ['--bind', str(control), str(control)]
     # The shared store is a sibling of the private run directory, under RO home.
-    sessions = control / 'sessions'
-    if sessions.exists():
-        shared = str(sessions.resolve())
+    link = control / 'agent/sessions'
+    if link.exists():
+        shared = os.path.realpath(link)
         args += ['--bind', shared, shared]
     for path in sorted(state_aliases):
         args += ['--remount-ro', str(path)]
     args += privacy.mount_args(blocked, home, Path.cwd())
-    args += credential_args(control, home)
-    # The real socket is reachable through home aliases: hide both after grants.
+    args += credential_args(home)
+    # The real socket is reachable through home aliases: hide all of them after grants.
     upstream = os.environ.get('HERDR_SOCKET_PATH')
     if upstream:
-        for socket_path in {Path(upstream), Path('/home/agent') / Path(upstream).relative_to(Path(os.environ.get('A4A_HOST_HOME', str(Path.home())))) if Path(upstream).is_relative_to(Path(os.environ.get('A4A_HOST_HOME', str(Path.home())))) else Path(upstream)}:
+        for socket_path in sorted(privacy.aliases(Path(upstream), home, Path.cwd())):
             args += ['--ro-bind', '/dev/null', str(socket_path)]
     return args + ['--', real, '-e', '/opt/a4a/pi-wrapper/request.ts', *options]
 
@@ -192,8 +198,12 @@ def resume_options(options, session):
     return result + ['--session', session]
 
 
-def run_child(args, request, permission_key=None, resize_info=None):
-    """Stop from outside the sandbox, even if pi never exits voluntarily."""
+def run_child(args, request, permission_key, resize_info=None):
+    """Stop from outside the sandbox, even if pi never exits voluntarily.
+
+    Returns the exit status and the verified request payload, if any. The
+    request file is consumed here, so no later reader can see a stale copy.
+    """
     terminal = None
     try:
         terminal = open('/dev/tty', 'rb')
@@ -211,9 +221,11 @@ def run_child(args, request, permission_key=None, resize_info=None):
     child = None
     size = None
     group = None
+    payload = None
     try:
         child = subprocess.Popen(args, pass_fds=(info.fileno(),))
-        while child.poll() is None:
+        while True:
+            status = child.poll()
             if group is None:
                 try:
                     group = json.loads(os.pread(info.fileno(), 4096, 0))['child-pid']
@@ -229,12 +241,12 @@ def run_child(args, request, permission_key=None, resize_info=None):
             except (OSError, ValueError):
                 pass  # Non-interactive output or a child that has just exited.
             if request.is_file():
-                if permission_key:
-                    try:
-                        verify_request(json.loads(request.read_text()), permission_key)
-                    except (ValueError, KeyError, TypeError, OSError):
-                        request.unlink(missing_ok=True)
-                        continue
+                try:
+                    payload = verify_request(json.loads(request.read_text()), permission_key)
+                except (ValueError, KeyError, TypeError, OSError):
+                    payload = None
+                request.unlink(missing_ok=True)
+            if payload is not None:
                 child.terminate()
                 try:
                     child.wait(timeout=5)
@@ -242,8 +254,11 @@ def run_child(args, request, permission_key=None, resize_info=None):
                     child.kill()
                     child.wait()
                 break
+            # Read after polling: an exited child cannot publish another request.
+            if status is not None:
+                break
             time.sleep(0.05)
-        return child.wait()
+        return child.wait(), payload
     finally:
         if child is not None and child.poll() is None:
             child.kill()
@@ -281,6 +296,7 @@ def main(state=None):
     source = os.environ.get('A4A_SOURCE_AGENT_DIR', os.environ.get('PI_CODING_AGENT_DIR', str(Path.home() / '.pi/agent')))
     seed_agent(Path(source), control / 'agent')
     link_sessions(project, control)
+    store = Path(os.path.realpath(project / 'sessions'))
     home = Path(os.environ.get('A4A_HOST_HOME', Path.home()))
     try:
         blocked = privacy.denied_paths(home, json.loads(os.environ.get('A4A_DENIED_HOME_PATHS', '[]')))
@@ -292,7 +308,6 @@ def main(state=None):
     print(f'Privacy: {len(blocked)} paths hidden.', file=sys.stderr)
     bridge = None
     if os.environ.get('HERDR_SOCKET_PATH') and os.environ.get('HERDR_PANE_ID'):
-        sys.path.insert(0, str(Path(__file__).resolve().parent))
         import herdr_bridge
         endpoint = control / 'herdr.sock'
         endpoint.unlink(missing_ok=True)
@@ -310,40 +325,36 @@ def main(state=None):
         startup = control / 'startup-key.json'
         startup.write_text(json.dumps({'permission': permission_key, 'host': host_key}))
         startup.chmod(0o600)
-        result = run_child(command('/usr/local/bin/pi-real', options, control, grants, blocked), control / 'request.json', permission_key)
+        status, data = run_child(command('/usr/local/bin/pi-real', options, control, grants, blocked), control / 'request.json', permission_key)
         startup.unlink(missing_ok=True)
-        request = control / 'request.json'
-        if not request.is_file():
+        if data is None:
             if bridge:
                 bridge.shutdown()
                 bridge.server_close()
             lock.close()
-            return result
+            return status
         try:
-            data = verify_request(json.loads(request.read_text()), permission_key)
-            reason = reason_from(data)
+            reason_from(data)
             path = validate(data['directory'], roots)
         except (ValueError, KeyError, TypeError, OSError) as exc:
             print(f'Invalid write request: {exc}', file=sys.stderr)
-            request.unlink(missing_ok=True)
             continue
-        request.unlink()
-        session = data.get('session')
-        if not isinstance(session, str) or not session.endswith('.jsonl') or '..' in Path(session).parts or not any(session.startswith(prefix) for prefix in ('/run/a4a-pi/sessions/', str(control / 'sessions') + '/', str(control / 'agent/sessions') + '/', str(project / 'sessions') + '/')):
+        try:
+            session = session_file(data.get('session'), store)
+        except (ValueError, OSError) as exc:
             lock.close()
-            sys.exit('pi: cannot safely resume: invalid session path in request')
+            sys.exit(f'pi: cannot safely resume: {exc}')
         options = resume_options(options, session)
         if data.get('action') == 'revoke':
             grants = revoke(grants, path)
             (control / 'notice.txt').write_text(f'Write access was revoked for {str(path)!r} and overlapping grants.')
             continue
-        # The extension obtained TUI/RPC confirmation before publishing the request.
-        if data.get('approved') is True:
-            grants.append(path)
-            notice = f'Write access was granted to {str(path)!r}. Other paths remain read-only.'
-        else:
-            notice = f'Write access was DENIED for {str(path)!r}. Do not retry without new user direction.'
-        (control / 'notice.txt').write_text(notice)
+        # Only the extension can observe the user, and it publishes grants alone.
+        if data.get('approved') is not True:
+            print(f'Ignored unapproved write request for {str(path)!r}.', file=sys.stderr)
+            continue
+        grants.append(path)
+        (control / 'notice.txt').write_text(f'Write access was granted to {str(path)!r}. Other paths remain read-only.')
 
 
 if __name__ == '__main__':
