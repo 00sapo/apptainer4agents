@@ -55,24 +55,45 @@ export default function (pi: any) {
   pi.registerTool({
     name: "forward_host",
     label: "Run host command",
-    description: "Run a host executable with separate arguments. New names require user approval for this a4a run; approval covers all arguments. No implicit shell or terminal. Returns stdout, stderr and exit code. Pi stays running.",
+    description: "Run a host executable with separate arguments. Approval defaults to once; the user may explicitly grant exact-invocation or all-arguments reuse until a4a exits. No implicit shell. Returns stdout, stderr and exit code. Pi stays running.",
     parameters: Type.Object({
       command: Type.String({ pattern: "^[A-Za-z0-9_][A-Za-z0-9_.+-]*$" }),
       args: Type.Array(Type.String()), reason: Type.String({ minLength: 1 }),
       directory: Type.Optional(Type.String()),
       timeout_seconds: Type.Optional(Type.Number({ minimum: 1, maximum: 3600 })),
+      risk_scores: Type.Object({
+        once: Type.Number({ minimum: 0, maximum: 10 }),
+        exact: Type.Number({ minimum: 0, maximum: 10 }),
+        all: Type.Number({ minimum: 0, maximum: 10 }),
+        deny: Type.Number({ minimum: 0, maximum: 10 }),
+      }, { description: "Your LLM-estimated risk (0 = lowest, 10 = highest) for each approval choice. Assess this command, arguments, credentials, file changes and poisoned-request reuse. Once permits only this call; exact permits repeated identical invocations; all permits any arguments, directory and timeout; deny adds no permission. Estimate each score, never use a fixed scope table. Scores are advisory, not safety guarantees." }),
     }),
     async execute(_id: string, params: any, signal: any, _update: unknown, ctx: any) {
       try {
         if (!/^[A-Za-z0-9_][A-Za-z0-9_.+-]*$/.test(params.command) || !params.reason?.trim()) throw new Error("A bare executable name and non-empty reason are required.");
-        const status = await hostRequest({ action: "status" });
-        let approved = false;
-        if (!status.allowed.includes(params.command)) {
-          if (!ctx.hasUI) throw new Error("New host commands require interactive TUI/RPC approval.");
-          approved = await ctx.ui.confirm("Allow host command?", `${JSON.stringify([params.command, ...params.args])}\nDirectory: ${params.directory ?? ctx.cwd}\nReason: ${params.reason}\n\nRuns on the real host with your credentials and write access, outside privacy masks. Any arguments to this executable are allowed until a4a exits. Hooks/helpers can run too. Output enters model context.`);
-          if (!approved) throw new Error("Host command denied. Do not retry without new user direction.");
+        const scores = params.risk_scores;
+        if (!["once", "exact", "all", "deny"].every(scope => typeof scores?.[scope] === "number" && Number.isFinite(scores[scope]) && scores[scope] >= 0 && scores[scope] <= 10)) {
+          throw new Error("Supply LLM-estimated risk_scores for once, exact, all and deny, each from 0 to 10. No host request was made.");
         }
-        const result = await hostRequest({ ...params, action: "run", approved, directory: params.directory ?? ctx.cwd });
+        const { risk_scores, ...invocationParams } = params;
+        const prepared = await hostRequest({ ...invocationParams, action: "prepare", directory: params.directory ?? ctx.cwd });
+        let approval;
+        if (!prepared.approved) {
+          if (!ctx.hasUI) throw new Error("Host invocations require interactive TUI/RPC approval.");
+          const invocation = prepared.invocation;
+          const choices = prepared.options.map((option: any) => option.label);
+          choices.push("deny");
+          const title = `Allow host invocation?\nExecutable: ${JSON.stringify(invocation.executable)}\nArguments: ${JSON.stringify(invocation.args)}\nDirectory: ${JSON.stringify(invocation.directory)}\nTimeout: ${invocation.timeout_seconds}s\nReason (untrusted): ${JSON.stringify(params.reason)}\n\nRuns on the real host with your credentials and write access, outside privacy masks. Output enters model context.\n${prepared.warning}\nLLM risk estimates (0–10; not safety guarantees): only once ${scores.once}; exact arguments ${scores.exact}; any argument ${scores.all}; deny ${scores.deny}.`;
+          const choice = await ctx.ui.select(title, choices);
+          const index = choices.indexOf(choice);
+          if (index < 0 || index >= prepared.options.length) throw new Error("Host command denied. Do not retry without new user direction.");
+          approval = prepared.options[index].scope;
+          if (approval === "all" && !await ctx.ui.confirm(`Allow all arguments? LLM risk ${scores.all}/10`, `For the rest of this a4a run, future poisoned requests may use ${JSON.stringify(invocation.executable)} with any arguments, directory and timeout, without asking again. This may permit arbitrary host execution, file changes and credential theft. Allow this broad permission?`)) {
+            throw new Error("Host command denied. Do not retry without new user direction.");
+          }
+        }
+        // Send only the opaque prepared token: never re-resolve or replace the approved argv.
+        const result = await hostRequest({ action: "run", token: prepared.token, approval });
         return { isError: result.exit_code !== 0 || result.timed_out === true, content: [{ type: "text", text: JSON.stringify(result) }], details: result };
       } catch (error: any) {
         return { isError: true, content: [{ type: "text", text: error.message }], details: {} };
