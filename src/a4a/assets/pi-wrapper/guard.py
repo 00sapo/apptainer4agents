@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -191,7 +192,7 @@ def resume_options(options, session):
     return result + ['--session', session]
 
 
-def run_child(args, request, permission_key=None):
+def run_child(args, request, permission_key=None, resize_info=None):
     """Stop from outside the sandbox, even if pi never exits voluntarily."""
     terminal = None
     try:
@@ -201,9 +202,32 @@ def run_child(args, request, permission_key=None):
         if terminal:
             terminal.close()
         terminal = None
-    child = subprocess.Popen(args)
+    # --new-session deliberately keeps Pi out of the terminal foreground group.
+    # Its descriptors still expose the current size, but it receives no kernel
+    # SIGWINCH. Poll size here and notify only Bubblewrap's reported session.
+    info = resize_info if resize_info is not None else tempfile.TemporaryFile()
+    if args[0] == 'bwrap':
+        args = [args[0], '--info-fd', str(info.fileno()), *args[1:]]
+    child = None
+    size = None
+    group = None
     try:
+        child = subprocess.Popen(args, pass_fds=(info.fileno(),))
         while child.poll() is None:
+            if group is None:
+                try:
+                    group = json.loads(os.pread(info.fileno(), 4096, 0))['child-pid']
+                except (ValueError, KeyError):
+                    pass  # Bubblewrap has not published the session PID yet.
+            try:
+                current = os.get_terminal_size(sys.stdout.fileno())
+                if current != size and group is not None:
+                    # Confirm setsid has completed; never signal our own group.
+                    if group != os.getpgrp() and os.getpgid(group) == group:
+                        os.killpg(group, signal.SIGWINCH)
+                        size = current
+            except (OSError, ValueError):
+                pass  # Non-interactive output or a child that has just exited.
             if request.is_file():
                 if permission_key:
                     try:
@@ -221,9 +245,11 @@ def run_child(args, request, permission_key=None):
             time.sleep(0.05)
         return child.wait()
     finally:
-        if child.poll() is None:
+        if child is not None and child.poll() is None:
             child.kill()
             child.wait()
+        if resize_info is None:
+            info.close()
         if terminal:
             termios.tcsetattr(terminal, termios.TCSANOW, attrs)
             terminal.close()
