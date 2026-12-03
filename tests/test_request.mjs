@@ -12,7 +12,7 @@ source = source.replace(/^import .*;\n/gm, '').replace('export default function'
   .replaceAll(': string', '').replaceAll(': Promise<any>', '');
 const Type = { Object: x => x, String: x => x, Array: x => x, Optional: x => x, Number: x => x };
 
-function setup({ notice, answer = true, scope = 'once' } = {}) {
+function setup({ notice, answer = true, scope = 'once', listen = true } = {}) {
   const files = new Map([['/run/a4a-pi/startup-key.json', JSON.stringify({ permission: 'test-key', host: 'host-key' })]]);
   const exact = new Set();
   const broad = new Set();
@@ -27,7 +27,12 @@ function setup({ notice, answer = true, scope = 'once' } = {}) {
     },
     unlinkSync: name => files.delete(name),
   };
-  const state = { files, tools: {}, handlers: {}, sent: [], confirmations: 0, selections: [], requests: [], toolsCalled: 0 };
+  const state = { files, tools: {}, handlers: {}, sent: [], confirmations: 0, selections: [], requests: [], toolsCalled: 0, blocked: [] };
+  // Same shape as the shared Pi event bus: one emitter, no listener required.
+  const bus = new EventEmitter();
+  // Event payloads come from the extension VM realm, so record plain host objects.
+  if (listen) bus.on('herdr:blocked', ({ active, label }) => state.blocked.push(label === undefined ? { active } : { active, label }));
+  state.blockedCount = () => state.blocked.reduce((count, event) => count + (event.active ? 1 : -1), 0);
   vm.runInNewContext(source + '\nextension(pi);', {
     Type, ...fs,
     createConnection: () => {
@@ -65,6 +70,10 @@ function setup({ notice, answer = true, scope = 'once' } = {}) {
       registerTool: tool => { state.tools[tool.name] = tool; state.toolsCalled++; },
       on: (name, handler) => { state.handlers[name] = handler; },
       sendMessage: (message, options) => state.sent.push({ message, options }),
+      events: {
+        on: (name, handler) => { bus.on(name, handler); return () => bus.off(name, handler); },
+        emit: (name, data) => bus.emit(name, data),
+      },
     },
   });
   state.ctx = {
@@ -117,12 +126,14 @@ for (const reason of [undefined, null, '', '  \n\t', 42]) {
   assert.match(result.content[0].text, /reason/i);
 }
 assert.equal(normal.confirmations, 0);
+assert.deepEqual(normal.blocked, [], 'invalid input opens no dialog');
 assert.equal(normal.request(), null);
 
 // A valid request is confirmed, then published only after the transcript is saved.
 const ok = await normal.tools.request_write_access.execute('id', { directory: '/home/agent/project', reason: '  Run tests  ' }, null, null, normal.ctx);
 assert.equal(ok.isError, undefined);
 assert.equal(normal.confirmations, 1);
+assert.deepEqual(normal.blocked, [{ active: true, label: 'Write access approval' }, { active: false }]);
 assert.equal(normal.request(), null, 'must wait until the turn ends');
 await normal.handlers.agent_end({}, normal.ctx);
 assert.deepEqual(normal.request(), {
@@ -138,6 +149,8 @@ assert.equal(normal.files.has('/run/a4a-pi/request.tmp'), false);
 const deniedState = setup({ answer: false });
 const denied = await deniedState.tools.request_write_access.execute('id', { directory: '/home/agent/project', reason: 'test' }, null, null, deniedState.ctx);
 assert.equal(denied.isError, true);
+assert.deepEqual(deniedState.blocked, [{ active: true, label: 'Write access approval' }, { active: false }]);
+assert.equal(deniedState.blockedCount(), 0);
 await deniedState.handlers.agent_end({}, deniedState.ctx);
 assert.equal(deniedState.request(), null);
 
@@ -146,6 +159,7 @@ const revokeState = setup();
 await revokeState.tools.revoke_write_access.execute('id', { directory: '/home/agent/project', reason: 'done' }, null, null, revokeState.ctx);
 await revokeState.handlers.agent_end({}, revokeState.ctx);
 assert.equal(revokeState.request().action, 'revoke');
+assert.deepEqual(revokeState.blocked, [], 'no dialog, no blocked span');
 
 // Ordinary startup is silent.
 await normal.handlers.session_start({}, normal.ctx);
@@ -186,6 +200,12 @@ for (const scope of ['once', 'exact', 'all']) {
   assert.equal(escape.requests[0].risk_scores, undefined);
   assert.equal(escape.confirmations, scope === 'all' ? 1 : 0);
   assert.equal(escape.request(), null);
+  // Every dialog reports one blocked span; reused grants ask nothing and report nothing.
+  const active = escape.blocked.filter(event => event.active);
+  assert.equal(active.length, escape.selections.length + escape.confirmations);
+  assert.equal(escape.blockedCount(), 0, 'each blocked span is closed');
+  assert.deepEqual(Array.from(new Set(active.map(event => event.label))),
+    scope === 'all' ? ['Host command approval', 'Broad host approval'] : ['Host command approval']);
 }
 // Scores are caller estimates, never fixed defaults. Invalid estimates fail closed.
 const changedScores = setup();
@@ -201,21 +221,61 @@ for (const risk_scores of [undefined, null, {}, { ...params.risk_scores, once: -
   assert.match(result.content[0].text, /LLM-estimated risk_scores/);
   assert.equal(invalid.requests.length, 0);
   assert.equal(invalid.selections.length, 0);
+  assert.deepEqual(invalid.blocked, [], 'no dialog, no blocked span');
 }
 const broadDenied = setup({ scope: 'all' });
 broadDenied.ctx.ui.confirm = async () => false;
 assert.equal((await broadDenied.tools.forward_host.execute('id', params, null, null, broadDenied.ctx)).isError, true);
 assert.equal(broadDenied.requests.some(r => r.action === 'run'), false);
+assert.deepEqual(broadDenied.blocked.map(event => event.label ?? event.active),
+  ['Host command approval', false, 'Broad host approval', false]);
+assert.equal(broadDenied.blockedCount(), 0);
 const explicitDeny = setup({ scope: 'deny' });
 assert.equal((await explicitDeny.tools.forward_host.execute('id', params, null, null, explicitDeny.ctx)).isError, true);
 assert.equal(explicitDeny.requests.some(r => r.action === 'run'), false);
+assert.equal(explicitDeny.blockedCount(), 0);
 const refused = setup({answer: false});
 result = await refused.tools.forward_host.execute('id', params, null, null, refused.ctx);
 assert.equal(result.isError, true);
 assert.match(result.content[0].text, /denied/);
+assert.equal(refused.blockedCount(), 0);
 const noUI = setup();
 noUI.ctx.hasUI = false;
 result = await noUI.tools.forward_host.execute('id', params, null, null, noUI.ctx);
 assert.equal(result.isError, true);
 assert.equal(noUI.confirmations, 0);
-console.log('PASS: keyed permissions, consumed key, escape approval/reuse/denial, restart notices');
+assert.deepEqual(noUI.blocked, []);
+
+// The blocked span stays open while the dialog waits and closes when it resolves.
+const held = setup();
+let release, dialogOpened;
+const opened = new Promise(resolve => { dialogOpened = resolve; });
+held.ctx.ui.select = (_title, choices) => new Promise(resolve => {
+  held.selections.push({ title: _title, choices });
+  dialogOpened();
+  release = () => resolve(choices[0]);
+});
+const pendingCall = held.tools.forward_host.execute('id', params, null, null, held.ctx);
+await opened;
+assert.deepEqual(held.blocked, [{ active: true, label: 'Host command approval' }]);
+assert.equal(held.blockedCount(), 1, 'host pane needs attention while the dialog waits');
+release();
+assert.equal((await pendingCall).isError, false);
+assert.deepEqual(held.blocked, [{ active: true, label: 'Host command approval' }, { active: false }]);
+assert.equal(held.blockedCount(), 0);
+
+// A dialog that throws still closes its blocked span.
+const broken = setup();
+broken.ctx.ui.select = async () => { throw new Error('dialog failed'); };
+const brokenResult = await broken.tools.forward_host.execute('id', params, null, null, broken.ctx);
+assert.equal(brokenResult.isError, true);
+assert.match(brokenResult.content[0].text, /dialog failed/);
+assert.deepEqual(broken.blocked, [{ active: true, label: 'Host command approval' }, { active: false }]);
+assert.equal(broken.blockedCount(), 0);
+
+// Without the host herdr integration there is no listener; dialogs still work.
+const noHerdr = setup({ listen: false });
+const noHerdrResult = await noHerdr.tools.request_write_access.execute('id', { directory: '/home/agent/project', reason: 'test' }, null, null, noHerdr.ctx);
+assert.equal(noHerdrResult.isError, undefined);
+assert.deepEqual(noHerdr.blocked, []);
+console.log('PASS: keyed permissions, consumed key, escape approval/reuse/denial, restart notices, herdr blocked spans');

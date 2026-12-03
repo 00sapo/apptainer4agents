@@ -204,7 +204,11 @@ These directories contain private settings and may contain credentials.
 
 The herdr bridge permits only `pane.report_agent` and `pane.report_agent_session`,
 for the launching pane. It does not expose host command execution. Herdr's pi
-extension must already be installed. Ovis must be able to inspect the container
+extension must already be installed. While Pi waits on an approval dialog, the
+extension emits the `herdr:blocked` event with a short generic label, and the
+installed `herdr-agent-state.ts` integration marks that pane as needing
+attention. Without that integration approvals still work, but panes are not
+marked. Ovis must be able to inspect the container
 processes and read the advertised host paths; full browser integration remains
 to be verified. Existing old sessions are not migrated to the new host state.
 
@@ -214,6 +218,7 @@ Checks:
 bash -n src/a4a/assets/launcher.sh src/a4a/assets/bootstrap.sh
 python3 -m unittest discover -s tests -v
 node tests/test_request.mjs
+node tests/test_herdr_attention.mjs
 ```
 
 ## Credits

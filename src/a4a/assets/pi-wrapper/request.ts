@@ -38,6 +38,17 @@ const approvals = [
 
 export default function (pi: any) {
   let pending: any;
+  // The installed host herdr pi integration listens for this shared event and marks
+  // the pane as needing attention. Keep labels short: never include the invocation
+  // or reason, which may contain credentials or project details.
+  const askUser = async (label: string, dialog: any) => {
+    pi.events.emit("herdr:blocked", { active: true, label });
+    try {
+      return await dialog();
+    } finally {
+      pi.events.emit("herdr:blocked", { active: false });
+    }
+  };
   const readNotice = () => { try { const text = readFileSync("/run/a4a-pi/notice.txt", "utf8"); unlinkSync("/run/a4a-pi/notice.txt"); return text; } catch { return null; } };
   // One automatic turn after the supervisor's restart, never on ordinary launches:
   // the first read deletes the notice, so later session starts stay silent.
@@ -91,11 +102,11 @@ export default function (pi: any) {
           const invocation = prepared.invocation;
           const choices = approvals.map((option: any) => option.label).concat("deny");
           const title = `Allow host invocation?\nExecutable: ${JSON.stringify(invocation.executable)}\nArguments: ${JSON.stringify(invocation.args)}\nDirectory: ${JSON.stringify(invocation.directory)}\nTimeout: ${invocation.timeout_seconds}s\nReason (untrusted): ${JSON.stringify(params.reason)}\n\nRuns on the real host with your credentials and write access, outside privacy masks. Output enters model context.\n${hostWarning}\nLLM risk estimates (0–10; not safety guarantees): only once ${scores.once}; exact arguments ${scores.exact}; any argument ${scores.all}; deny ${scores.deny}.`;
-          const choice = await ctx.ui.select(title, choices);
+          const choice = await askUser("Host command approval", () => ctx.ui.select(title, choices));
           const index = choices.indexOf(choice);
           if (index < 0 || index >= approvals.length) throw new Error("Host command denied. Do not retry without new user direction.");
           approval = approvals[index].scope;
-          if (approval === "all" && !await ctx.ui.confirm(`Allow all arguments? LLM risk ${scores.all}/10`, `For the rest of this a4a run, future poisoned requests may use ${JSON.stringify(invocation.executable)} with any arguments, directory and timeout, without asking again. This may permit arbitrary host execution, file changes and credential theft. Allow this broad permission?`)) {
+          if (approval === "all" && !await askUser("Broad host approval", () => ctx.ui.confirm(`Allow all arguments? LLM risk ${scores.all}/10`, `For the rest of this a4a run, future poisoned requests may use ${JSON.stringify(invocation.executable)} with any arguments, directory and timeout, without asking again. This may permit arbitrary host execution, file changes and credential theft. Allow this broad permission?`))) {
             throw new Error("Host command denied. Do not retry without new user direction.");
           }
         }
@@ -135,7 +146,7 @@ export default function (pi: any) {
       if (!ctx.hasUI) {
         return { isError: true, content: [{ type: "text", text: "Approval requires an interactive TUI or RPC client with UI support. No access was granted." }], details: {} };
       }
-      const approved = await ctx.ui.confirm("Allow directory writes?", `${params.directory}\n\nReason: ${params.reason.trim()}\n\nWrites affect real files. Access lasts until pi exits or revokes it.`);
+      const approved = await askUser("Write access approval", () => ctx.ui.confirm("Allow directory writes?", `${params.directory}\n\nReason: ${params.reason.trim()}\n\nWrites affect real files. Access lasts until pi exits or revokes it.`));
       if (!approved) {
         return { isError: true, content: [{ type: "text", text: "The user denied write access to this real directory. Do not retry without new user direction. You may still install software in the writable container filesystem." }], details: {} };
       }
