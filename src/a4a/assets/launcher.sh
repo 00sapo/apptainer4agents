@@ -135,7 +135,8 @@ args+=(--bind "$PROJECT:/workspace" --pwd "$PROJECT")
 mkdir -p "$STATE/pi" "$IMAGE$STATE/pi"
 args+=(--bind "$STATE/pi:$STATE/pi" --env "A4A_PI_STATE=$STATE/pi" --env "A4A_STATE=$STATE" --env "A4A_HOST_HOME=$HOST_HOME")
 args+=(--env "A4A_DENIED_HOME_PATHS=$A4A_DENIED_HOME_PATHS" --env "A4A_SECRET_SCAN=$A4A_SECRET_SCAN")
-for name in HERDR_ENV HERDR_PANE_ID HERDR_TAB_ID HERDR_WORKSPACE_ID HERDR_SOCKET_PATH TERM_PROGRAM; do
+# --cleanenv drops the host environment; forward the user's editor choice to Pi.
+for name in HERDR_ENV HERDR_PANE_ID HERDR_TAB_ID HERDR_WORKSPACE_ID HERDR_SOCKET_PATH TERM_PROGRAM EDITOR VISUAL; do
     [[ -z ${!name:-} ]] || args+=(--env "$name=${!name}")
 done
 case $GPU in nvidia) args+=(--nv);; amd) args+=(--rocm);; esac

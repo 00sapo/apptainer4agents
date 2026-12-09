@@ -104,6 +104,19 @@ class CLIArgs(unittest.TestCase):
         self.assertIn('A4A_SECRET_SCAN=no', args)
         self.assertIn('A4A_DENIED_HOME_PATHS=["private", ".config/secrets"]', args)
 
+    def test_editor_and_visual_forwarded(self):
+        args = self.argv('run', env={'EDITOR': '/usr/bin/nvim', 'VISUAL': 'nvim'})
+        self.assertIn('EDITOR=/usr/bin/nvim', args)
+        self.assertIn('VISUAL=nvim', args)
+        # Values with spaces stay one argv element.
+        args = self.argv('run', env={'EDITOR': '/opt/my editor/vi'})
+        self.assertIn('EDITOR=/opt/my editor/vi', args)
+
+    def test_editor_and_visual_unset_not_forwarded(self):
+        args = self.argv('run', env={'EDITOR': None, 'VISUAL': None})
+        self.assertFalse([arg for arg in args
+                          if arg.startswith(('EDITOR=', 'VISUAL='))])
+
     def test_no_scan_overrides_config_for_one_launch(self):
         settings = 'secret_scan = true\ndenied_home_paths = ["private"]\n'
         args = self.argv('--no-scan', settings=settings)
