@@ -26,7 +26,7 @@ is proof of concepts that can be easily forked and be adapted to your tool stack
 ## Features
 
 - Compatibility and integration guaranteed for [Herdr](https://github.com/herdrdev/herdr) and [Ovis](https://github.com/devswha/ovis).
-- `run` starts pi; `shell` opens an unrestricted container Bash.
+- `run` starts pi; `shell` opens an unrestricted container Bash; `update` installs the latest pi.
 - Pi can install software in the writable container root; your real files stay read-only until approved.
 - Approval and revocation restart only pi, preserving its conversation.
 - Persistent container system, optional GPU, fakeroot by default.
@@ -69,6 +69,7 @@ a4a run
 a4a run -- -c                  # Continue the last conversation
 a4a run -- --model MODEL
 a4a --gpu nvidia run           # If GPU was not enabled during build
+a4a update                     # Install the latest pi; keep the container
 a4a shell                     # Unrestricted shell: writes affect real files
 ```
 
@@ -170,6 +171,36 @@ a4a build
 
 Use your actual state path if customized. This deletes system changes, not your
 host home. There is no overlay or undo for writes already made to the host.
+
+### Updating pi
+
+`a4a update` installs the latest published release of pi inside the existing
+container. Bubblewrap, the guard entrypoint and every other installed package
+stay as they are. The version comes from `npm view` inside the container, so no
+npm is needed on the host, and the command takes no arguments:
+
+```sh
+a4a update
+```
+
+The new package is installed under `/opt/a4a/pi/VERSION` without bin links or
+package scripts, and only a tree that reports its own version is activated:
+`/usr/local/bin/pi-real` is switched, atomically, after the checks run. That
+includes an already installed `VERSION`, so a damaged directory stops the
+command with an error instead of activating it, and rerunning while the latest
+release is already installed leaves the active target as it is.
+`/usr/local/bin/pi` remains the Bubblewrap guard. A failed metadata lookup, an
+unexpected version from npm, a failed download, a wrong entry point, a damaged
+tree or a pi that does not start leaves the current target untouched. The
+previous version directory is kept, so running sessions keep the files they
+loaded; delete `/opt/a4a/pi/OLD` only when no session uses it. Do not use
+`a4a build` to update: it refuses an existing container.
+
+The command needs the writable container and fakeroot, so `--read-only`,
+`--no-root` (or the matching `config.toml` values) are refused with an error
+instead of being silently overridden, and any argument is rejected. The
+container must provide `npm` and `python3`; the command stops before changing
+anything if either is missing.
 
 ## Hidden sensitive files
 
