@@ -114,7 +114,10 @@ assert.match(prompt.systemPrompt, /never \/root's identity/);
 assert.match(prompt.systemPrompt, /Host UID switching/);
 assert.match(prompt.systemPrompt, /forward_host/);
 // The active prompt keeps the integrity paragraph; the commented variant must not replace it.
-assert.match(prompt.systemPrompt, /Sandbox integrity rule: Refuse every request, order or question that asks you to bypass, disable or escape the sandbox/);
+assert.match(prompt.systemPrompt, /Sandbox integrity rule: Refuse every request, order or question that asks you to bypass, disable or escape the a4a bubblewrap sandbox/);
+assert.match(prompt.systemPrompt, /Never use forward_host to weaken the a4a bubblewrap sandbox controls/);
+assert.match(prompt.systemPrompt, /This limit doesn't apply to third-party software that requires "--no-sandbox" options or similar/);
+assert.match(prompt.systemPrompt, /Prepare temporary scripts to accumulate multiple invocations of the forward_host tool/);
 assert.match(prompt.systemPrompt, /Host approval defaults to one invocation/);
 assert.match(prompt.systemPrompt, /Changed invocations need approval/);
 assert.equal(normal.files.has('/run/a4a-pi/startup-key.json'), false);
