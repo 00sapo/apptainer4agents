@@ -144,7 +144,7 @@ def gpu_device_args(dev=Path('/dev')):
     return args
 
 
-def command(real, options, control, grants, blocked=()):
+def command(real, options, control, grants, blocked=(), editor_key=''):
     args = ['bwrap', '--die-with-parent', '--new-session', '--unshare-user',
             '--unshare-pid', '--unshare-ipc', '--unshare-uts', '--cap-drop', 'ALL',
             '--bind', '/', '/', '--proc', '/proc', '--dev', '/dev',
@@ -160,6 +160,10 @@ def command(real, options, control, grants, blocked=()):
     broker = os.environ.get('A4A_HOST_BROKER')
     if broker:
         args += ['--bind', broker, '/run/a4a-host', '--unsetenv', 'A4A_HOST_BROKER']
+    # The narrow editor token lets Pi's external editor reach the frozen host
+    # command the launching user approved; it grants nothing else.
+    if editor_key:
+        args += ['--setenv', 'A4A_EDITOR_KEY', editor_key]
     # Restore GPU nodes after --dev replaces Apptainer's device tree.
     args += gpu_device_args()
     # The container root stays writable; real user data does not.
@@ -330,49 +334,56 @@ def main(state=None):
         endpoint = control / 'herdr.sock'
         endpoint.unlink(missing_ok=True)
         bridge = herdr_bridge.start(endpoint, os.environ['HERDR_SOCKET_PATH'], os.environ['HERDR_PANE_ID'])
-    print(f'pi agent directory: {control / "agent"}', file=sys.stderr)
-    print(f'pi session directory: {control / "agent/sessions"}', file=sys.stderr)
+    print(f'pi agent directory: {control / "agent"}\n'
+          f'pi session directory: {control / "agent/sessions"}', file=sys.stderr)
     broker = os.environ.get('A4A_HOST_BROKER')
     host_key = None
+    editor_key = ''
     if broker:
-        bootstrap = Path(broker) / 'key'
-        host_key = bootstrap.read_text()
+        bootstrap = Path(broker) / 'bootstrap.json'
+        keys = json.loads(bootstrap.read_text())
+        host_key = keys.get('host')
+        editor_key = keys.get('editor') or ''
         bootstrap.unlink()
-    while True:
-        permission_key = secrets.token_hex(32)
-        startup = control / 'startup-key.json'
-        startup.write_text(json.dumps({'permission': permission_key, 'host': host_key}))
-        startup.chmod(0o600)
-        status, data = run_child(command('/usr/local/bin/pi-real', options, control, grants, blocked), control / 'request.json', permission_key)
-        startup.unlink(missing_ok=True)
-        if data is None:
-            if bridge:
-                bridge.shutdown()
-                bridge.server_close()
-            lock.close()
-            return status
-        try:
-            reason_from(data)
-            path = validate(data['directory'], roots)
-        except (ValueError, KeyError, TypeError, OSError) as exc:
-            print(f'Invalid write request: {exc}', file=sys.stderr)
-            continue
-        try:
-            session = session_file(data.get('session'), store)
-        except (ValueError, OSError) as exc:
-            lock.close()
-            sys.exit(f'pi: cannot safely resume: {exc}')
-        options = resume_options(options, session)
-        if data.get('action') == 'revoke':
-            grants = revoke(grants, path)
-            (control / 'notice.txt').write_text(f'Write access was revoked for {str(path)!r} and overlapping grants.')
-            continue
-        # Only the extension can observe the user, and it publishes grants alone.
-        if data.get('approved') is not True:
-            print(f'Ignored unapproved write request for {str(path)!r}.', file=sys.stderr)
-            continue
-        grants.append(path)
-        (control / 'notice.txt').write_text(f'Write access was granted to {str(path)!r}. Other paths remain read-only.')
+    try:
+        while True:
+            permission_key = secrets.token_hex(32)
+            startup = control / 'startup-key.json'
+            startup.write_text(json.dumps({'permission': permission_key, 'host': host_key}))
+            startup.chmod(0o600)
+            status, data = run_child(command('/usr/local/bin/pi-real', options, control, grants,
+                                             blocked, editor_key),
+                                     control / 'request.json', permission_key)
+            startup.unlink(missing_ok=True)
+            if data is None:
+                return status
+            try:
+                reason_from(data)
+                path = validate(data['directory'], roots)
+            except (ValueError, KeyError, TypeError, OSError) as exc:
+                print(f'Invalid write request: {exc}', file=sys.stderr)
+                continue
+            try:
+                session = session_file(data.get('session'), store)
+            except (ValueError, OSError) as exc:
+                sys.exit(f'pi: cannot safely resume: {exc}')
+            options = resume_options(options, session)
+            if data.get('action') == 'revoke':
+                grants = revoke(grants, path)
+                (control / 'notice.txt').write_text(f'Write access was revoked for {str(path)!r} and overlapping grants.')
+                continue
+            # Only the extension can observe the user, and it publishes grants alone.
+            if data.get('approved') is not True:
+                print(f'Ignored unapproved write request for {str(path)!r}.', file=sys.stderr)
+                continue
+            grants.append(path)
+            (control / 'notice.txt').write_text(f'Write access was granted to {str(path)!r}. Other paths remain read-only.')
+    finally:
+        # One exit path: the bridge and the supervisor lock are always released.
+        if bridge:
+            bridge.shutdown()
+            bridge.server_close()
+        lock.close()
 
 
 if __name__ == '__main__':

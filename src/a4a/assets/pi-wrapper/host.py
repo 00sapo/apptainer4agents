@@ -1,20 +1,31 @@
-"""Forward approved CLI commands on the real host, outside Apptainer."""
+"""Forward approved CLI commands and edits on the real host, outside Apptainer."""
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import secrets
 import shutil
+import signal
 import socketserver
+import stat
 import subprocess
 import sys
 import tempfile
+import termios
 import threading
+import time
+
+# The only file the sandbox may ask the host editor to open, and its size cap.
+PROMPT_NAME = 'prompt.md'
+PROMPT_LIMIT = 1 << 20
 
 
 class Broker:
-    def __init__(self, key):
+    def __init__(self, key, editor=None, editor_key=''):
         self.key = key
+        self.editor = editor
+        self.editor_key = editor_key
         self.exact = set()
         self.broad = set()
         self.pending = {}
@@ -59,6 +70,10 @@ class Broker:
                     approved=exact in self.exact or identity in self.broad)
 
     def handle(self, data):
+        # The editor channel authenticates with its own token and accepts no
+        # executable, arguments or directory: it cannot become a command runner.
+        if data.get('action') == 'edit':
+            return self.edit(data)
         if data.get('key') != self.key:
             raise ValueError('Invalid request key')
         with self.lock:
@@ -92,6 +107,233 @@ class Broker:
         except subprocess.TimeoutExpired:
             return {'error': f'Host command timed out after {timeout} seconds'}
 
+    def edit(self, data):
+        if not self.editor_key or not secrets.compare_digest(
+                str(data.get('key') or ''), self.editor_key):
+            raise ValueError('Invalid editor key')
+        if set(data) - {'action', 'key', 'path'}:
+            raise ValueError('Editor requests carry only a prompt file path')
+        if self.editor is None:
+            raise ValueError('No host editor is configured for this run')
+        return self.editor.edit(data.get('path'))
+
+
+class HostEditor:
+    """The host editor captured once at startup and approved on the host terminal.
+
+    The record holds the executable and the parsed arguments the launching user
+    configured. Nothing here is re-read from the environment, so sandbox
+    variables and settings cannot select or change the host command.
+    """
+
+    def __init__(self, state, environment=None):
+        self.state = Path(state) if state else None
+        self.granted = False
+        self.interrupted = 0
+        self.process = None
+        self.busy = threading.Lock()
+        self.frozen = None
+        self.executable, self.args, self.problem = self.capture(environment or os.environ)
+
+    @staticmethod
+    def capture(environment):
+        """Freeze VISUAL or EDITOR in the order Pi resolves them."""
+        for name in ('VISUAL', 'EDITOR'):
+            words = (environment.get(name) or '').split()
+            if not words:
+                continue
+            found = shutil.which(words[0])
+            if not found:
+                return None, (), f'{name}={words[0]!r} is not an executable on the host PATH'
+            return str(Path(found).absolute()), tuple(words[1:]), ''
+        return None, (), ''
+
+    def grant(self):
+        """Record the user's session approval and the identity it is pinned to."""
+        self.granted = True
+        self.frozen = Broker.identity(self.executable)
+
+    def pinned(self):
+        """Refuse to run an executable that no longer matches the approved one."""
+        if self.frozen is None:
+            return False
+        try:
+            return Broker.identity(self.executable) == self.frozen
+        except OSError:
+            return False
+
+    def approve(self, stream=sys.stderr, answers=sys.stdin):
+        """Ask the launching user once, on the host terminal. Never automatic."""
+        if not self.executable:
+            if self.problem:
+                print(f'a4a: host editor unavailable: {self.problem}', file=stream)
+            return False
+        if not (answers.isatty() and stream.isatty()):
+            print('a4a: host editor not approved: no interactive host terminal', file=stream)
+            return False
+        print('a4a: Pi may open the host editor for the prompt with Ctrl+G.\n'
+              f'a4a: editor: {self.executable} {" ".join(self.args)}\n'
+              'a4a: it runs on the real host with your own configuration and can read and '
+              'write files the sandbox cannot see.\n'
+              'a4a: allow this editor for this session? [y/N] ', end='', file=stream)
+        stream.flush()
+        try:
+            answer = answers.readline()
+        except OSError:
+            answer = ''
+        if answer.strip().lower() in ('y', 'yes'):
+            self.grant()
+        print('a4a: host editor allowed for this session.' if self.granted
+              else 'a4a: host editor declined; Ctrl+G keeps the sandbox editor.',
+              file=stream)
+        return self.granted
+
+    def prompt_path(self, value):
+        """Accept only Pi's own scratch prompt inside a run of this state directory."""
+        if self.state is None:
+            raise ValueError('Unknown run state; start Pi with a4a run')
+        if not isinstance(value, str) or not value or '\0' in value:
+            raise ValueError('Expected a prompt file path')
+        real = os.path.realpath(value)
+        if real != value or not os.path.isabs(value) or os.path.normpath(value) != value:
+            raise ValueError('Expected an absolute prompt file path without traversal or links')
+        try:
+            parts = Path(real).relative_to(self.state.resolve()).parts
+        except ValueError:
+            raise ValueError('Refusing a prompt file outside the a4a run state')
+        if (len(parts) != 6 or parts[1] != 'runs' or parts[3] != 'tmp'
+                or not parts[4].startswith('pi-editor-') or parts[5] != PROMPT_NAME):
+            raise ValueError('Refusing a path that is not the prompt file of a run')
+        handle = os.open(real, os.O_RDONLY | os.O_NOFOLLOW)
+        try:
+            st = os.fstat(handle)
+            if not stat.S_ISREG(st.st_mode):
+                raise ValueError('Refusing a prompt that is not a regular file')
+            if st.st_uid != os.getuid():
+                raise ValueError('Refusing a prompt that the launching user does not own')
+            if st.st_size > PROMPT_LIMIT:
+                raise ValueError('Refusing a prompt larger than 1 MiB')
+        finally:
+            os.close(handle)
+        return Path(real)
+
+    def edit(self, value):
+        if not self.granted or not self.executable:
+            raise ValueError('The host editor was not approved for this session; '
+                             'restart a4a run and allow it')
+        path = self.prompt_path(value)
+        if not self.pinned():
+            self.granted = False
+            raise ValueError('The host editor changed since approval; restart a4a run '
+                             'and allow it again')
+        if not self.busy.acquire(blocking=False):
+            raise ValueError('The host editor is already open; close it first')
+        marker = path.parents[2] / 'editor-active'
+        try:
+            before = self.digest(path)
+            marker.write_text(f'{os.getpid()}\n')
+            try:
+                exit_code = self.run(path)
+            finally:
+                marker.unlink(missing_ok=True)
+            if self.interrupted:
+                raise ValueError('The host editor was interrupted by a signal')
+            after = self.digest(path)
+            return {'exit_code': exit_code, 'changed': before != after,
+                    'size': path.stat().st_size if path.exists() else 0}
+        finally:
+            self.busy.release()
+
+    @staticmethod
+    def digest(path):
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    def run(self, path):
+        """Run the frozen argv with the prompt path last, on the real terminal.
+
+        The editor becomes the terminal's foreground group; a forwarded signal
+        kills it only after a five second grace, and cleanup stays in edit().
+        """
+        tty, groups = terminal_handoff()
+        try:
+            child = subprocess.Popen(
+                [self.executable, *self.args, str(path)], process_group=0,
+                preexec_fn=lambda: signal.signal(signal.SIGTTOU, signal.SIG_DFL))
+            self.process = child
+            deadline = None
+            try:
+                foreground(tty, child.pid)
+                while True:
+                    try:
+                        return child.wait(timeout=0.2)
+                    except subprocess.TimeoutExpired:
+                        deadline = deadline or (self.interrupted
+                                                and time.monotonic() + 5)
+                        if deadline and time.monotonic() >= deadline:
+                            os.killpg(child.pid, signal.SIGKILL)
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                child.wait()
+                self.process = None
+        finally:
+            restore_terminal(tty, groups)
+
+    def interrupt(self, signum):
+        """Forward SIGTERM/SIGHUP to the editor group; cleanup stays in edit()."""
+        self.interrupted = signum
+        child = self.process
+        if child is None or child.poll() is not None:
+            # Nothing to hand over: keep the wrapper's ordinary termination.
+            signal.signal(signum, signal.SIG_DFL)
+            os.kill(os.getpid(), signum)
+            return
+        try:
+            os.killpg(child.pid, signum)
+        except OSError:
+            pass
+
+
+def terminal_handoff():
+    """Open the host terminal, keep its state, and refuse a background handoff."""
+    try:
+        tty = os.open('/dev/tty', os.O_RDWR)
+    except OSError:
+        return None, None  # No controlling terminal: the editor runs without a handoff.
+    try:
+        group = os.tcgetpgrp(tty)
+    except OSError:
+        os.close(tty)
+        return None, None
+    if group != os.getpgrp():
+        os.close(tty)
+        raise ValueError('The terminal is not in the foreground; host editor refused')
+    return tty, (group, termios.tcgetattr(tty))
+
+
+def foreground(tty, pid, attempts=50):
+    """Give the editor group the terminal; it may not exist yet right after spawn."""
+    for _ in range(attempts if tty is not None else 0):
+        try:
+            os.tcsetpgrp(tty, pid)
+            return
+        except OSError:
+            time.sleep(0.01)
+
+
+def restore_terminal(tty, groups):
+    """Always hand the terminal back and restore the settings Pi had."""
+    if tty is None:
+        return
+    try:
+        if groups is not None:
+            os.tcsetpgrp(tty, groups[0])
+            termios.tcsetattr(tty, termios.TCSANOW, groups[1])
+    except (OSError, termios.error):
+        pass
+    finally:
+        os.close(tty)
+
 
 def serve(path, broker):
     class Handler(socketserver.StreamRequestHandler):
@@ -109,13 +351,21 @@ def serve(path, broker):
 
 def main():
     argv = sys.argv[1:]
+    # tcsetpgrp would stop the wrapper on SIGTTOU; the editor gets the default back.
+    signal.signal(signal.SIGTTOU, signal.SIG_IGN)
+    state = Path(os.environ['A4A_STATE']).resolve() / 'pi' if os.environ.get('A4A_STATE') else None
+    editor = HostEditor(state)
     with tempfile.TemporaryDirectory(prefix='a4a-host-') as directory:
         key = secrets.token_hex(32)
         root = Path(directory)
-        bootstrap = root / 'key'
-        bootstrap.write_text(key)
+        editor.approve()
+        editor_key = secrets.token_hex(32) if editor.granted else ''
+        bootstrap = root / 'bootstrap.json'
+        bootstrap.write_text(json.dumps({'host': key, 'editor': editor_key}))
         bootstrap.chmod(0o600)
-        server = serve(root / 'broker.sock', Broker(key))
+        for name in ('SIGTERM', 'SIGHUP'):
+            signal.signal(getattr(signal, name), lambda signum, frame: editor.interrupt(signum))
+        server = serve(root / 'broker.sock', Broker(key, editor, editor_key))
         endpoint = '/tmp/a4a-host-broker'
         argv[2:2] = ['--bind', f'{root}:{endpoint}', '--env', f'A4A_HOST_BROKER={endpoint}']
         try:

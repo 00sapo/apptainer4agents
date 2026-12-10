@@ -272,6 +272,36 @@ class SupervisorTests(unittest.TestCase):
             self.assertEqual(mode, 0o700)
             self.assertTrue(same_path)
 
+    def test_host_editor_token_and_bootstrap(self):
+        with tempfile.TemporaryDirectory() as d:
+            bootstrap_dir = Path(d) / 'host'
+            bootstrap_dir.mkdir()
+            (bootstrap_dir / 'bootstrap.json').write_text(
+                json.dumps({'host': 'host-key', 'editor': 'editor-key'}))
+            state = Path(d) / 'state'
+            directory = Path(d) / 'project'
+            directory.mkdir()
+            seen = []
+            def child(args, request, permission_key):
+                startup = json.loads((request.parent / 'startup-key.json').read_text())
+                seen.append((startup, args[args.index('A4A_EDITOR_KEY') + 1]))
+                return 0, None
+            with patch.dict(self.g.os.environ, {'A4A_HOST_BROKER': str(bootstrap_dir)}):
+                self.assertEqual(self.run_main(state, directory, child), 0)
+            startup, token = seen[0]
+            self.assertEqual(startup['host'], 'host-key')
+            self.assertEqual(token, 'editor-key')
+            # Pi itself never receives the narrow editor token.
+            self.assertNotIn('editor', startup)
+            self.assertFalse((bootstrap_dir / 'bootstrap.json').exists())
+
+    def test_editor_token_is_absent_without_host_broker(self):
+        args = self.g.command('/real/pi', [], Path('/control'), [])
+        self.assertNotIn('A4A_EDITOR_KEY', args)
+        args = self.g.command('/real/pi', [], Path('/control'), [], editor_key='token')
+        self.assertIn(['--setenv', 'A4A_EDITOR_KEY', 'token'],
+                      [args[i:i+3] for i in range(len(args)-2)])
+
     def test_resize_pauses_while_the_host_editor_owns_the_terminal(self):
         from unittest.mock import MagicMock
         with tempfile.TemporaryDirectory() as d:
