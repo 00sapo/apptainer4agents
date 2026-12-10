@@ -281,7 +281,7 @@ def main(state=None):
     # Keep session logs after exit for recovery, never in the writable host home.
     state = Path(state or os.environ.get('A4A_PI_STATE', '/var/tmp/a4a-pi-sessions'))
     state.mkdir(mode=0o700, exist_ok=True)
-    key = hashlib.sha256(str(Path.cwd().resolve()).encode()).hexdigest()[:20]
+    key = hashlib.sha256(str(roots[1]).encode()).hexdigest()[:20]
     project = state / key
     project.mkdir(mode=0o700, exist_ok=True)
     control = session_control(project)
