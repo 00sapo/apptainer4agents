@@ -34,6 +34,53 @@ def make_state(base):
     return Path(os.path.realpath(base)), prompt
 
 
+# Run by the pty session leader: fork the wrapper as a background job, then watch it.
+PTY_RESTORE = r'''
+import importlib.util, os, signal, subprocess, sys, time
+spec = importlib.util.spec_from_file_location('h', sys.argv[1])
+h = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(h)
+
+def wrapper():
+    deadline = time.monotonic() + 10
+    control = os.open('/dev/tty', os.O_RDWR)
+    while os.tcgetpgrp(control) != os.getpgrp():
+        if time.monotonic() > deadline:
+            print('NEVER FOREGROUND', flush=True)
+            return
+        time.sleep(0.01)
+    os.close(control)
+    tty, groups = h.terminal_handoff()
+    editor = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(0.2)'],
+                              process_group=0)
+    h.foreground(tty, editor.pid)
+    editor.wait()
+    h.restore_terminal(tty, groups)
+    print('RESTORED', flush=True)
+
+pid = os.fork()
+if pid == 0:
+    os.setpgid(0, 0)
+    wrapper()
+    os._exit(0)
+control = os.open('/dev/tty', os.O_RDWR)
+os.tcsetpgrp(control, pid)
+os.close(control)
+signal.signal(signal.SIGTTOU, signal.SIG_IGN)   # our own report is not under test
+deadline = time.monotonic() + 15
+while time.monotonic() < deadline:
+    done, status = os.waitpid(pid, os.WNOHANG | os.WUNTRACED)
+    if done:
+        break
+    time.sleep(0.01)
+else:
+    print('TIMEOUT', flush=True)
+    os.kill(pid, signal.SIGKILL)
+    raise SystemExit(1)
+print('STOPPED' if os.WIFSTOPPED(status) else 'EXITED %d' % os.WEXITSTATUS(status), flush=True)
+'''
+
+
 def make_editor(directory, body='', name='editor'):
     path = Path(directory) / name
     path.write_text('#!/usr/bin/env python3\nimport os, sys\n' + body)
@@ -241,6 +288,34 @@ class EditTests(unittest.TestCase):
 
 
 class TerminalTests(unittest.TestCase):
+    def test_restore_survives_a_background_group_that_is_not_orphaned(self):
+        """A real shell leaves the wrapper background but not orphaned: no stop.
+
+        pty.fork alone is not enough, because that group is orphaned and the
+        kernel answers EIO instead of SIGTTOU. So the pty session spawns the
+        wrapper as its own job, exactly like a shell running one command.
+        """
+        import pty
+        import select
+        pid, fd = pty.fork()
+        if pid == 0:  # pragma: no cover - child process of the test
+            os.execv(sys.executable,
+                     [sys.executable, '-c', PTY_RESTORE, str(WRAPPER / 'host.py')])
+        output = b''
+        try:
+            while b'EXITED' not in output and b'STOPPED' not in output:
+                ready, _, _ = select.select([fd], [], [], 60)
+                chunk = os.read(fd, 4096) if ready else b''
+                if not chunk:
+                    break
+                output += chunk
+        finally:
+            os.close(fd)
+            os.waitpid(pid, 0)
+        text = output.decode(errors='replace')
+        self.assertIn('RESTORED', text)
+        self.assertIn('EXITED 0', text)
+
     def test_restore_hands_back_the_terminal_and_termios(self):
         calls = []
         with patch.object(host.os, 'tcsetpgrp', side_effect=lambda fd, group: calls.append(('pgrp', group))), \
@@ -264,6 +339,38 @@ class TerminalTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 host.terminal_handoff()
         self.assertTrue(close.called)
+        self.assertIsNot(signal.getsignal(signal.SIGTTOU), signal.SIG_IGN)
+
+    def test_handoff_ignores_the_tty_stop_before_the_terminal_is_restored(self):
+        """The restore runs from the background group: SIGTTOU must not stop us."""
+        before = signal.getsignal(signal.SIGTTOU)
+        try:
+            with patch.object(host.os, 'open', return_value=5), \
+                 patch.object(host.os, 'tcgetpgrp', return_value=os.getpgrp()), \
+                 patch.object(host.termios, 'tcgetattr', return_value=['saved']):
+                tty, groups = host.terminal_handoff()
+            self.assertEqual((tty, groups[0]), (5, os.getpgrp()))
+            self.assertIs(signal.getsignal(signal.SIGTTOU), signal.SIG_IGN)
+        finally:
+            signal.signal(signal.SIGTTOU, before)
+
+    def test_handoff_from_a_broker_thread_keeps_the_disposition(self):
+        """Only the main thread may set signals; a broker thread must not raise."""
+        import threading
+        before = signal.getsignal(signal.SIGTTOU)
+        handoffs = []
+
+        def handoff():
+            with patch.object(host.os, 'open', return_value=5), \
+                 patch.object(host.os, 'tcgetpgrp', return_value=os.getpgrp()), \
+                 patch.object(host.termios, 'tcgetattr', return_value=['saved']):
+                handoffs.append(host.terminal_handoff())
+
+        thread = threading.Thread(target=handoff)
+        thread.start()
+        thread.join()
+        self.assertEqual([groups[0] for _, groups in handoffs], [os.getpgrp()])
+        self.assertIs(signal.getsignal(signal.SIGTTOU), before)
 
     def test_editor_receives_a_foreground_terminal_and_restores_it(self):
         import pty

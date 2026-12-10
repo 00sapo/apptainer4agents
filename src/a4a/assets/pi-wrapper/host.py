@@ -299,6 +299,10 @@ def terminal_handoff():
     if group != os.getpgrp():
         os.close(tty)
         raise ValueError('The terminal is not in the foreground; host editor refused')
+    # Handing the terminal away leaves us in the background, where the restore
+    # stops on SIGTTOU; main() already ignores it, and only its thread may set it.
+    if threading.current_thread() is threading.main_thread():
+        signal.signal(signal.SIGTTOU, signal.SIG_IGN)
     return tty, (group, termios.tcgetattr(tty))
 
 
