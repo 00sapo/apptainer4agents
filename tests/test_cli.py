@@ -106,16 +106,30 @@ class CLIArgs(unittest.TestCase):
 
     def test_editor_and_visual_forwarded(self):
         args = self.argv('run', env={'EDITOR': '/usr/bin/nvim', 'VISUAL': 'nvim'})
-        self.assertIn('EDITOR=/usr/bin/nvim', args)
-        self.assertIn('VISUAL=nvim', args)
-        # Values with spaces stay one argv element.
-        args = self.argv('run', env={'EDITOR': '/opt/my editor/vi'})
+        self.assertIn('VISUAL=/usr/bin/python3 /opt/a4a/pi-wrapper/host_editor.py', args)
+        # A host value with spaces is still one argv element on the shell path.
+        args = self.argv('shell', env={'EDITOR': '/opt/my editor/vi'})
         self.assertIn('EDITOR=/opt/my editor/vi', args)
 
     def test_editor_and_visual_unset_not_forwarded(self):
         args = self.argv('run', env={'EDITOR': None, 'VISUAL': None})
         self.assertFalse([arg for arg in args
                           if arg.startswith(('EDITOR=', 'VISUAL='))])
+
+    def test_run_points_pi_at_the_host_editor_bridge(self):
+        args = self.argv('run', env={'EDITOR': '/usr/bin/nvim', 'VISUAL': 'nvim'})
+        bridge = 'EDITOR=/usr/bin/python3 /opt/a4a/pi-wrapper/host_editor.py'
+        self.assertIn(bridge, args)
+        self.assertIn(bridge.replace('EDITOR=', 'VISUAL='), args)
+        # The sandbox never receives a host binary it could run by itself.
+        self.assertNotIn('EDITOR=/usr/bin/nvim', args)
+        self.assertNotIn('VISUAL=nvim', args)
+
+    def test_shell_keeps_the_host_editor_choice(self):
+        # a4a shell has no host broker, so it keeps the user's own value.
+        args = self.argv('shell', env={'EDITOR': '/opt/my editor/vi', 'VISUAL': None})
+        self.assertIn('EDITOR=/opt/my editor/vi', args)
+        self.assertFalse([arg for arg in args if 'host_editor.py' in arg])
 
     def test_no_scan_overrides_config_for_one_launch(self):
         settings = 'secret_scan = true\ndenied_home_paths = ["private"]\n'

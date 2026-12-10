@@ -136,9 +136,18 @@ mkdir -p "$STATE/pi" "$IMAGE$STATE/pi"
 args+=(--bind "$STATE/pi:$STATE/pi" --env "A4A_PI_STATE=$STATE/pi" --env "A4A_STATE=$STATE" --env "A4A_HOST_HOME=$HOST_HOME")
 args+=(--env "A4A_DENIED_HOME_PATHS=$A4A_DENIED_HOME_PATHS" --env "A4A_SECRET_SCAN=$A4A_SECRET_SCAN")
 # --cleanenv drops the host environment; forward the user's editor choice to Pi.
-for name in HERDR_ENV HERDR_PANE_ID HERDR_TAB_ID HERDR_WORKSPACE_ID HERDR_SOCKET_PATH TERM_PROGRAM EDITOR VISUAL; do
+for name in HERDR_ENV HERDR_PANE_ID HERDR_TAB_ID HERDR_WORKSPACE_ID HERDR_SOCKET_PATH TERM_PROGRAM; do
     [[ -z ${!name:-} ]] || args+=(--env "$name=${!name}")
 done
+if [[ $ACTION == run && ( -n ${EDITOR:-} || -n ${VISUAL:-} ) ]]; then
+    # Pi opens the host broker's frozen, approved editor instead of a sandbox binary.
+    host_editor='/usr/bin/python3 /opt/a4a/pi-wrapper/host_editor.py'
+    args+=(--env "EDITOR=$host_editor" --env "VISUAL=$host_editor")
+else
+    for name in EDITOR VISUAL; do
+        [[ -z ${!name:-} ]] || args+=(--env "$name=${!name}")
+    done
+fi
 case $GPU in nvidia) args+=(--nv);; amd) args+=(--rocm);; esac
 # Resolve display sharing into two independent requests. "auto" and "both"
 # share what they can reach; "both" also reports a shell with no display at all.
