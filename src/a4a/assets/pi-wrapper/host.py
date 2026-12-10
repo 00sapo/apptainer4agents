@@ -119,11 +119,13 @@ class Broker:
 
 
 class HostEditor:
-    """The host editor captured once at startup and approved on the host terminal.
+    """The host editor captured once at startup and always allowed for the run.
 
     The record holds the executable and the parsed arguments the launching user
-    configured. Nothing here is re-read from the environment, so sandbox
-    variables and settings cannot select or change the host command.
+    configured, and a configured editor is allowed without a startup question so
+    it also works in a noninteractive run. Nothing here is re-read from the
+    environment, so sandbox variables and settings cannot select or change the
+    host command.
     """
 
     def __init__(self, state, environment=None):
@@ -134,6 +136,8 @@ class HostEditor:
         self.busy = threading.Lock()
         self.frozen = None
         self.executable, self.args, self.problem = self.capture(environment or os.environ)
+        if self.executable:
+            self.grant()
 
     @staticmethod
     def capture(environment):
@@ -149,12 +153,12 @@ class HostEditor:
         return None, (), ''
 
     def grant(self):
-        """Record the user's session approval and the identity it is pinned to."""
+        """Record the session allowance and the identity it is pinned to."""
         self.granted = True
         self.frozen = Broker.identity(self.executable)
 
     def pinned(self):
-        """Refuse to run an executable that no longer matches the approved one."""
+        """Refuse to run an executable that no longer matches the captured one."""
         if self.frozen is None:
             return False
         try:
@@ -162,31 +166,18 @@ class HostEditor:
         except OSError:
             return False
 
-    def approve(self, stream=sys.stderr, answers=sys.stdin):
-        """Ask the launching user once, on the host terminal. Never automatic."""
+    def report(self, stream=sys.stderr):
+        """Say once what the host editor does; it is already allowed, never asked."""
         if not self.executable:
             if self.problem:
                 print(f'a4a: host editor unavailable: {self.problem}', file=stream)
             return False
-        if not (answers.isatty() and stream.isatty()):
-            print('a4a: host editor not approved: no interactive host terminal', file=stream)
-            return False
-        print('a4a: Pi may open the host editor for the prompt with Ctrl+G.\n'
-              f'a4a: editor: {self.executable} {" ".join(self.args)}\n'
-              'a4a: it runs on the real host with your own configuration and can read and '
-              'write files the sandbox cannot see.\n'
-              'a4a: allow this editor for this session? [y/N] ', end='', file=stream)
-        stream.flush()
-        try:
-            answer = answers.readline()
-        except OSError:
-            answer = ''
-        if answer.strip().lower() in ('y', 'yes'):
-            self.grant()
-        print('a4a: host editor allowed for this session.' if self.granted
-              else 'a4a: host editor declined; Ctrl+G keeps the sandbox editor.',
-              file=stream)
-        return self.granted
+        if stream.isatty():
+            print(f'a4a: Pi may open the host editor for the prompt with Ctrl+G: '
+                  f'{self.executable} {" ".join(self.args)}\n'
+                  'a4a: it runs on the real host with your own configuration.',
+                  file=stream)
+        return True
 
     def prompt_path(self, value):
         """Accept only Pi's own scratch prompt inside a run of this state directory."""
@@ -219,13 +210,13 @@ class HostEditor:
 
     def edit(self, value):
         if not self.granted or not self.executable:
-            raise ValueError('The host editor was not approved for this session; '
-                             'restart a4a run and allow it')
+            raise ValueError('No host editor is configured for this run; '
+                             'set VISUAL or EDITOR and start a4a run again')
         path = self.prompt_path(value)
         if not self.pinned():
             self.granted = False
-            raise ValueError('The host editor changed since approval; restart a4a run '
-                             'and allow it again')
+            raise ValueError('The host editor changed since it was captured; '
+                             'restart a4a run')
         if not self.busy.acquire(blocking=False):
             raise ValueError('The host editor is already open; close it first')
         marker = path.parents[2] / 'editor-active'
@@ -358,7 +349,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='a4a-host-') as directory:
         key = secrets.token_hex(32)
         root = Path(directory)
-        editor.approve()
+        editor.report()
         editor_key = secrets.token_hex(32) if editor.granted else ''
         bootstrap = root / 'bootstrap.json'
         bootstrap.write_text(json.dumps({'host': key, 'editor': editor_key}))

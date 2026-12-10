@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Ask the host broker to open a prompt in the approved host editor.
+"""Ask the host broker to open a prompt in the allowed host editor.
 
 Pi starts this script as its external editor, inside the sandbox. It can ask
-for one thing: the frozen host editor, already approved for this session, on
-the prompt file Pi passes as its only argument. The executable, its arguments
-and the approval decision all live in the host broker; this script cannot
-choose or add any of them.
+for one thing: the frozen host editor, already allowed for this run, on the
+prompt file Pi passes as its only argument. The executable, its arguments and
+the allowance all live in the host broker; this script cannot choose or add
+any of them.
 """
 import json
 import os
@@ -13,8 +13,8 @@ import socket
 import sys
 
 ENDPOINT = '/run/a4a-host/broker.sock'
-MISSING = ('the host editor was not approved for this session; restart a4a run '
-           'and allow it, or edit inside the sandbox')
+MISSING = ('no host editor is configured for this run; set VISUAL or EDITOR before '
+           'a4a run, or edit inside the sandbox')
 
 
 def edit(path, key, endpoint=ENDPOINT):

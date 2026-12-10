@@ -1,6 +1,5 @@
-"""Host editor tests: freeze, approval, path confinement, terminal handoff."""
+"""Host editor tests: freeze, allowance, path confinement, terminal handoff."""
 import importlib.util
-import io
 import json
 import os
 from pathlib import Path
@@ -42,15 +41,6 @@ def make_editor(directory, body='', name='editor'):
     return path
 
 
-class Stream(io.StringIO):
-    def __init__(self, tty):
-        super().__init__()
-        self.tty = tty
-
-    def isatty(self):
-        return self.tty
-
-
 class CaptureTests(unittest.TestCase):
     def test_visual_is_preferred_and_argv_is_frozen(self):
         environment = {'VISUAL': 'code --wait', 'EDITOR': 'other -x'}
@@ -82,47 +72,43 @@ class CaptureTests(unittest.TestCase):
         self.assertIn('VISUAL', record.problem)
 
 
-class ApprovalTests(unittest.TestCase):
+class AllowanceTests(unittest.TestCase):
+    """A configured host editor is allowed at startup; a4a asks no question."""
+
     def editor(self, directory):
         script = make_editor(directory, 'open(os.environ["MARK"], "w").write("ran")\n')
         with patch.object(host.shutil, 'which', return_value=str(script)):
             return host.HostEditor(None, {'EDITOR': str(script)})
 
-    def test_no_interactive_terminal_means_no_grant(self):
+    def test_configured_editor_is_allowed_without_a_question(self):
         with tempfile.TemporaryDirectory() as d:
             record = self.editor(d)
-            out = Stream(False)
-            self.assertFalse(record.approve(out, Stream(False)))
-            self.assertFalse(record.granted)
-            self.assertIn('no interactive host terminal', out.getvalue())
-
-    def test_user_can_refuse_and_the_editor_never_runs(self):
-        with tempfile.TemporaryDirectory() as d:
-            record = self.editor(d)
-            marker = Path(d) / 'ran'
-            with patch.dict(os.environ, {'MARK': str(marker)}):
-                out, answers = Stream(True), Stream(True)
-                answers.write('n\n')
-                answers.seek(0)
-                self.assertFalse(record.approve(out, answers))
-                state, prompt = make_state(Path(d) / 'state')
-                record.state = state
-                with self.assertRaises(ValueError):
-                    record.edit(str(prompt))
-            self.assertFalse(marker.exists())
-            self.assertEqual(prompt.read_text(), 'original prompt\n')
-
-    def test_approval_is_not_automatic_or_reused_by_a_second_editor(self):
-        with tempfile.TemporaryDirectory() as d:
-            record = self.editor(d)
-            out, answers = Stream(True), Stream(True)
-            answers.write('yes\n')
-            answers.seek(0)
-            self.assertTrue(record.approve(out, answers))
             self.assertTrue(record.granted)
-            with patch.object(host.shutil, 'which', return_value=str(Path(d) / 'editor')):
-                fresh = host.HostEditor(None, {'EDITOR': str(Path(d) / 'editor')})
-            self.assertFalse(fresh.granted)
+            self.assertTrue(record.pinned())
+            # No startup question is left to answer, so nothing can block.
+            self.assertFalse(hasattr(record, 'approve'))
+            self.assertFalse(record.problem)
+
+    def test_editor_runs_in_a_noninteractive_process(self):
+        with tempfile.TemporaryDirectory() as d:
+            record = self.editor(d)
+            state, prompt = make_state(Path(d) / 'state')
+            record.state = state
+            with patch.dict(os.environ, {'MARK': str(Path(d) / 'ran')}):
+                result = record.edit(str(prompt))
+            self.assertEqual(result['exit_code'], 0)
+            self.assertEqual((Path(d) / 'ran').read_text(), 'ran')
+
+    def test_each_run_allows_only_its_own_editor(self):
+        with tempfile.TemporaryDirectory() as d:
+            record = self.editor(d)
+            self.assertTrue(record.granted)
+            unconfigured = host.HostEditor(None, {'PATH': os.environ['PATH']})
+            self.assertIsNone(unconfigured.executable)
+            self.assertFalse(unconfigured.granted)
+            with self.assertRaises(ValueError) as error:
+                unconfigured.edit('/tmp/prompt.md')
+            self.assertIn('No host editor is configured', str(error.exception))
 
 
 class EditTests(unittest.TestCase):
@@ -199,7 +185,7 @@ class EditTests(unittest.TestCase):
             Path(record.executable).write_text('#!/bin/sh\nexit 0\n')
             with self.assertRaises(ValueError) as error:
                 record.edit(str(prompt))
-            self.assertIn('changed since approval', str(error.exception))
+            self.assertIn('changed since it was captured', str(error.exception))
             self.assertFalse(record.granted)
 
     def test_one_edit_at_a_time(self):
@@ -417,6 +403,25 @@ class ServiceTests(unittest.TestCase):
             self.assertEqual(payload['mode'], '0o600')
             self.assertFalse(payload['key_file'])
             self.assertIn('a4a-host-', payload['args'][payload['args'].index('--bind') + 1])
+
+    def test_wrapper_allows_a_configured_editor_without_reading_input(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as d:
+            editor = make_editor(d, 'pass\n')
+            runtime = Path(d) / 'apptainer'
+            runtime.write_text(
+                '#!/usr/bin/env python3\nimport json, sys\n'
+                'from pathlib import Path\n'
+                'args = sys.argv[1:]\n'
+                'root = Path(args[args.index("--bind") + 1].split(":")[0])\n'
+                'bootstrap = json.loads((root / "bootstrap.json").read_text())\n'
+                'print(json.dumps(bootstrap["editor"]))\n')
+            runtime.chmod(0o755)
+            result = subprocess.run(
+                [sys.executable, str(WRAPPER / 'host.py'), str(runtime), 'exec', 'image', 'pi'],
+                capture_output=True, text=True, check=True, stdin=subprocess.DEVNULL,
+                env={'PATH': os.environ['PATH'], 'EDITOR': str(editor)})
+            self.assertEqual(len(json.loads(result.stdout)), 64)
 
 
 if __name__ == '__main__':
