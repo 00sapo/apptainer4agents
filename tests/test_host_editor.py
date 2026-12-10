@@ -343,14 +343,22 @@ class TerminalTests(unittest.TestCase):
         self.assertTrue(close.called)
 
     def test_background_terminal_is_refused(self):
-        with patch.object(host.os, 'open', return_value=5), \
-             patch.object(host.os, 'tcgetpgrp', return_value=99), \
-             patch.object(host.os, 'getpgrp', return_value=42), \
-             patch.object(host.os, 'close') as close:
-            with self.assertRaises(ValueError):
-                host.terminal_handoff()
-        self.assertTrue(close.called)
-        self.assertIsNot(signal.getsignal(signal.SIGTTOU), signal.SIG_IGN)
+        """A refusal leaves the SIGTTOU disposition exactly as it found it."""
+        for start in (signal.SIG_DFL, signal.SIG_IGN):
+            with self.subTest(start=start):
+                before = signal.getsignal(signal.SIGTTOU)
+                signal.signal(signal.SIGTTOU, start)
+                try:
+                    with patch.object(host.os, 'open', return_value=5), \
+                         patch.object(host.os, 'tcgetpgrp', return_value=99), \
+                         patch.object(host.os, 'getpgrp', return_value=42), \
+                         patch.object(host.os, 'close') as close:
+                        with self.assertRaises(ValueError):
+                            host.terminal_handoff()
+                    self.assertTrue(close.called)
+                    self.assertIs(signal.getsignal(signal.SIGTTOU), start)
+                finally:
+                    signal.signal(signal.SIGTTOU, before)
 
     def test_handoff_ignores_the_tty_stop_before_the_terminal_is_restored(self):
         """The restore runs from the background group: SIGTTOU must not stop us."""
