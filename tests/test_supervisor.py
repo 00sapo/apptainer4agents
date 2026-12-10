@@ -196,16 +196,131 @@ class SupervisorTests(unittest.TestCase):
         self.assertEqual(self.g.resume_options(['-c', '--model', 'test'], '/saved.jsonl'),
                          ['--model', 'test', '--session', '/saved.jsonl'])
 
-    def run_main(self, state, directory, child):
+    def run_main(self, state, directory, child, env=None):
         """Run main() with a stubbed child runner and no host state."""
+        environment = {'HERDR_SOCKET_PATH': '', 'A4A_SECRET_SCAN': 'no', **(env or {})}
         with patch.object(self.g.shutil, 'which', return_value='/bin/bwrap'), \
              patch.object(self.g, 'run_child', side_effect=child), \
              patch.object(self.g, 'advertise_supervisor'), \
              patch.object(self.g, 'seed_agent', side_effect=lambda source, target: target.mkdir()), \
-             patch.dict(self.g.os.environ, {'HERDR_SOCKET_PATH': '', 'A4A_SECRET_SCAN': 'no'}), \
+             patch.dict(self.g.os.environ, environment), \
              patch.object(self.g.Path, 'cwd', return_value=directory), \
              patch.object(sys, 'argv', ['pi', '-c', '--model', 'test']):
             return self.g.main(state)
+
+    def test_host_home_is_the_grant_root_when_supervisor_home_differs(self):
+        """Apptainer maps the host home to /home/agent, so HOME is not the root."""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            host_home = root / 'host-home'
+            supervisor_home = root / 'supervisor-home'  # Stands in for /home/agent.
+            target = host_home / 'project'
+            project = root / 'project'
+            for path in (target, project, supervisor_home, host_home / '.ssh'):
+                path.mkdir(parents=True, exist_ok=True)
+            calls = []
+            def child(args, request, permission_key):
+                calls.append(args)
+                if len(calls) == 1:
+                    return 0, publish_request(request, target, approved=True)
+                return 0, None
+            self.assertEqual(self.run_main(root / 'state', project, child,
+                                           env={'HOME': str(supervisor_home),
+                                                'A4A_HOST_HOME': str(host_home)}), 0)
+            self.assertEqual(len(calls), 2)
+            self.assertNotIn(str(supervisor_home), ' '.join(calls[1]))
+            triples = [calls[1][i:i+3] for i in range(len(calls[1])-2)]
+            # The host home is what the launch binds, at its own path and the alias.
+            self.assertIn(['--ro-bind', str(host_home), '/home/agent'], triples)
+            readonly = ['--ro-bind', str(host_home), str(host_home)]
+            self.assertIn(readonly, triples)
+            grant = ['--bind', str(target), str(target)]
+            self.assertIn(grant, triples)
+            # A grant only wins because it is applied after the read-only home.
+            self.assertGreater(triples.index(grant), triples.index(readonly))
+            # Privacy masks still hide sensitive host paths after the grant.
+            masks = [i for i, triple in enumerate(triples)
+                     if triple[0] == '--tmpfs' and Path(triple[1]).name == '.ssh']
+            self.assertTrue(masks)
+            self.assertGreater(min(masks), triples.index(grant))
+            self.assertIn('granted', next((root / 'state').glob('*/runs/*/notice.txt')).read_text())
+
+    def test_grant_outside_host_home_and_project_is_rejected(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            host_home = root / 'host-home'
+            supervisor_home = root / 'supervisor-home'
+            project = root / 'project'
+            for path in (host_home, supervisor_home, project):
+                path.mkdir(parents=True, exist_ok=True)
+            # Neither a stranger path nor the supervisor's own HOME may be granted.
+            for outside in (root / 'outside', supervisor_home / 'nested'):
+                with self.subTest(outside=outside):
+                    outside.mkdir(exist_ok=True)
+                    calls = []
+                    def child(args, request, permission_key):
+                        calls.append(args)
+                        if len(calls) == 1:
+                            return 0, publish_request(request, outside, approved=True)
+                        return 0, None
+                    state = root / ('state-' + outside.name)
+                    self.assertEqual(self.run_main(state, project, child,
+                                                   env={'HOME': str(supervisor_home),
+                                                        'A4A_HOST_HOME': str(host_home)}), 0)
+                    self.assertEqual(len(calls), 2)
+                    triples = [calls[1][i:i+3] for i in range(len(calls[1])-2)]
+                    self.assertNotIn(['--bind', str(outside), str(outside)], triples)
+                    self.assertEqual(list(state.glob('*/runs/*/notice.txt')), [])
+
+    def test_host_home_falls_back_to_home_and_refuses_the_host_root(self):
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d)
+            with patch.dict(self.g.os.environ, {'A4A_HOST_HOME': ''}):
+                self.assertEqual(self.g.host_home(), Path.home().resolve())
+            with patch.dict(self.g.os.environ, {'A4A_HOST_HOME': str(home)}):
+                self.assertEqual(self.g.host_home(), home.resolve())
+            for value in ('/', str(Path('/tmp') / '..')):
+                with self.subTest(value=value), \
+                     patch.dict(self.g.os.environ, {'A4A_HOST_HOME': value}):
+                    self.assertEqual(Path(value).resolve(), Path('/'))
+                    with self.assertRaises(ValueError):
+                        self.g.host_home()
+
+    def test_empty_host_home_agrees_across_binds_masks_and_grants(self):
+        """An empty value must not become '.', or the privacy masks vanish."""
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d) / 'home'
+            project = home / 'project'
+            for path in (project, home / '.ssh', Path(d) / 'outside'):
+                path.mkdir(parents=True, exist_ok=True)
+            for value in ('', str(home)):
+                with self.subTest(value=value), \
+                     patch.dict(self.g.os.environ, {'A4A_HOST_HOME': value,
+                                                    'A4A_STATE': ''}), \
+                     patch.object(self.g.Path, 'cwd', return_value=home):
+                    resolved = self.g.host_home()
+                    self.assertEqual(resolved, home.resolve() if value else Path.home().resolve())
+                    # command() binds the same home that host_home() resolved,
+                    # never the relative '.' that an empty value would produce.
+                    args = self.g.command('/real/pi', [], Path(d) / 'control', [])
+                    triples = [args[i:i+3] for i in range(len(args)-2)]
+                    self.assertIn(['--ro-bind', str(resolved), '/home/agent'], triples)
+                    self.assertIn(['--ro-bind', str(resolved), str(resolved)], triples)
+                    self.assertNotIn('.', args)
+            # With a real empty value the home masks must still be produced: the
+            # fallback home is used for the masks, the binds and the grant check.
+            with patch.dict(self.g.os.environ, {'A4A_HOST_HOME': '', 'HOME': str(home)}), \
+                 patch.object(self.g.Path, 'home', return_value=home), \
+                 patch.object(self.g.Path, 'cwd', return_value=home):
+                self.assertEqual(self.g.host_home(), home.resolve())
+                blocked = self.g.privacy.denied_paths(self.g.host_home(), [])
+                self.assertIn(home.resolve() / '.ssh', blocked)
+                args = self.g.command('/real/pi', [], Path(d) / 'control', [], blocked)
+                pairs = [args[i:i+2] for i in range(len(args)-1)]
+                self.assertIn(['--tmpfs', '/home/agent/.ssh'], pairs)
+                self.assertIn(['--tmpfs', str(home.resolve() / '.ssh')], pairs)
+                self.assertEqual(self.g.validate(str(project), [self.g.host_home()]),
+                                 project.resolve())
 
     def test_write_grant_restart_and_unapproved_rejection(self):
         for published, allowed in [({'approved': True}, True),

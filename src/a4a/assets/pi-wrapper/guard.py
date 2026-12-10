@@ -29,6 +29,20 @@ def revoke(grants, path):
     return [g for g in grants if g != path and g not in path.parents and path not in g.parents]
 
 
+def host_home():
+    """The launching user's home, which is not this supervisor's HOME.
+
+    Apptainer maps the host home to /home/agent, so writing it here looks like
+    work outside HOME; grants must be checked against the host path that the
+    sandbox also binds at its own location. Fall back to HOME when the launcher
+    did not record it.
+    """
+    path = Path(os.environ.get('A4A_HOST_HOME') or Path.home()).resolve()
+    if path == Path('/'):
+        raise ValueError('A4A_HOST_HOME must not be the host root')
+    return path
+
+
 def validate(value, roots):
     path = Path(value).expanduser().resolve(strict=True)
     if not path.is_dir() or not any(path == r or r in path.parents for r in roots):
@@ -167,7 +181,8 @@ def command(real, options, control, grants, blocked=(), editor_key=''):
     # Restore GPU nodes after --dev replaces Apptainer's device tree.
     args += gpu_device_args()
     # The container root stays writable; real user data does not.
-    home = Path(os.environ.get('A4A_HOST_HOME', Path.home()))
+    # Resolve through host_home(), so binds, masks and grants agree on one home.
+    home = host_home()
     args += ['--ro-bind', str(home), '/home/agent', '--ro-bind', str(home), str(home),
              '--ro-bind', str(Path.cwd()), str(Path.cwd()),
              '--ro-bind', str(Path.cwd()), '/workspace']
@@ -297,7 +312,11 @@ def main(state=None):
     options = sys.argv[1:]
     if any(arg.split('=')[0] in ('--agent-dir', '--session-dir') for arg in options):
         sys.exit('pi: agent and session directories are managed by a4a')
-    roots = [Path.home().resolve(), Path.cwd().resolve()]
+    try:
+        home = host_home()
+    except ValueError as exc:
+        sys.exit(f'pi: {exc}')
+    roots = [home, Path.cwd().resolve()]
     grants = []
     # Keep session logs after exit for recovery, never in the writable host home.
     state = Path(state or os.environ.get('A4A_PI_STATE', '/var/tmp/a4a-pi-sessions'))
@@ -319,7 +338,6 @@ def main(state=None):
     link_sessions(project, control)
     prompt_scratch(control)
     store = Path(os.path.realpath(project / 'sessions'))
-    home = Path(os.environ.get('A4A_HOST_HOME', Path.home()))
     try:
         blocked = privacy.denied_paths(home, json.loads(os.environ.get('A4A_DENIED_HOME_PATHS', '[]')))
         if os.environ.get('A4A_SECRET_SCAN', 'yes') != 'no':
