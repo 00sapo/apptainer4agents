@@ -9,7 +9,7 @@
 
 # a4a — sandboxed pi, inside your usual terminal
 
-`apptainer4agents` is a minimal, KISS tool to sandbox the [pi.dev](https://pi.dev) AI harness. Consisting of about 1K lines of code, it
+`apptainer4agents` is a minimal, KISS tool to sandbox the [pi.dev](https://pi.dev) AI harness. Consisting of about 1400 lines of code, it
 is meant to rely on existing well-tested tools for the heavy work, namely **Apptainer**,
 a containerization solution
 that is [super-efficient for CPU-heavy tasks](https://github.com/00sapo/Container-benchmarks), **Bubblewrap**, the container behind Flatpak and Anthropic's sandbox, and **Gitleaks**, a scanner of sensible credentials inside files.
