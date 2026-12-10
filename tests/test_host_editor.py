@@ -118,6 +118,17 @@ class CaptureTests(unittest.TestCase):
         self.assertIsNone(record.executable)
         self.assertIn('VISUAL', record.problem)
 
+    def test_explicit_empty_environment_is_not_the_host_environment(self):
+        """An explicit mapping is the whole environment; only None reads the host's."""
+        with patch.dict(os.environ, {'VISUAL': 'nvim', 'EDITOR': 'nano'}), \
+             patch.object(host.shutil, 'which', return_value=sys.executable):
+            empty = host.HostEditor(None, {})
+            self.assertIsNone(empty.executable)
+            self.assertFalse(empty.granted)
+            fallback = host.HostEditor(None, None)
+        self.assertEqual(fallback.executable, str(Path(sys.executable).absolute()))
+        self.assertTrue(fallback.granted)
+
 
 class AllowanceTests(unittest.TestCase):
     """A configured host editor is allowed at startup; a4a asks no question."""

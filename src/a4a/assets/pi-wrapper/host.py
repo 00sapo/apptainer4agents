@@ -135,7 +135,8 @@ class HostEditor:
         self.process = None
         self.busy = threading.Lock()
         self.frozen = None
-        self.executable, self.args, self.problem = self.capture(environment or os.environ)
+        self.executable, self.args, self.problem = self.capture(
+            os.environ if environment is None else environment)
         if self.executable:
             self.grant()
 
