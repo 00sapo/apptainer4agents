@@ -251,6 +251,27 @@ class SupervisorTests(unittest.TestCase):
                           [calls[2][i:i+3] for i in range(len(calls[2])-2)])
             self.assertIn('revoked', next(state.glob('*/runs/*/notice.txt')).read_text())
 
+    def test_prompt_tmpdir_exists_private_before_child_starts(self):
+        import stat
+        with tempfile.TemporaryDirectory() as d:
+            state = Path(d) / 'state'
+            directory = Path(d) / 'project'
+            directory.mkdir()
+            seen = []
+            def child(args, request, permission_key):
+                tmp = Path(args[args.index('TMPDIR') + 1])
+                triples = [args[i:i+3] for i in range(len(args)-2)]
+                seen.append((tmp, stat.S_IMODE(tmp.stat().st_mode),
+                             ['--bind', str(tmp.parent), str(tmp.parent)] in triples))
+                return 0, None
+            self.assertEqual(self.run_main(state, directory, child), 0)
+            tmp, mode, same_path = seen[0]
+            self.assertEqual(tmp.name, 'tmp')
+            self.assertEqual(tmp.parent.parent.name, 'runs')
+            self.assertIn(str(state), str(tmp))
+            self.assertEqual(mode, 0o700)
+            self.assertTrue(same_path)
+
     def test_invalid_session_fails_fast(self):
         with tempfile.TemporaryDirectory() as d:
             state = Path(d) / 'state'

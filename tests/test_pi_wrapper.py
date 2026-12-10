@@ -193,6 +193,33 @@ class GuardTests(unittest.TestCase):
         self.assertNotIn(['--ro-bind', '/dev/null', '/home/agent' + outside], triples)
         self.assertNotIn(['--ro-bind', '/dev/null', '/workspace' + outside], triples)
 
+    def test_prompt_tmpdir_reachable_at_identical_host_path(self):
+        import stat
+        with tempfile.TemporaryDirectory() as d:
+            control = Path(d) / 'runs/run-one'
+            control.mkdir(parents=True)
+            tmp = self.g.prompt_scratch(control)
+            self.assertEqual(tmp, control / 'tmp')
+            self.assertEqual(stat.S_IMODE(tmp.stat().st_mode), 0o700)
+            args = self.g.command('/real/pi', [], control, [])
+            triples = [args[i:i+3] for i in range(len(args)-2)]
+            pairs = [args[i:i+2] for i in range(len(args)-1)]
+            # Host editors can reach the file: the temporary directory is the
+            # same absolute path inside the sandbox and on the host.
+            self.assertTrue(tmp.is_relative_to(control))
+            self.assertIn(['--bind', str(control), str(control)], triples)
+            setenv = args[args.index('TMPDIR')-1:args.index('TMPDIR')+2]
+            self.assertEqual(setenv, ['--setenv', 'TMPDIR', str(tmp)])
+            # Ordinary temporary files stay in the private tmpfs on the host side.
+            self.assertIn(['--tmpfs', '/tmp'], pairs)
+            self.assertNotEqual(setenv[2], '/tmp')
+            (tmp / 'prompt.md').write_text('typed by the user')
+            self.assertEqual((Path(d) / 'runs/run-one/tmp/prompt.md').read_text(),
+                             'typed by the user')
+            # A restart reuses the same private directory.
+            self.assertEqual(self.g.prompt_scratch(control), tmp)
+            self.assertEqual(stat.S_IMODE(tmp.stat().st_mode), 0o700)
+
     def test_private_agent_state(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)

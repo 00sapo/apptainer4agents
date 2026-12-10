@@ -83,6 +83,19 @@ def link_sessions(project, control):
         link.symlink_to(sessions, target_is_directory=True)
 
 
+def prompt_scratch(control):
+    """Keep Pi temporary files reachable from the host.
+
+    Pi's external editor writes prompts under TMPDIR, but Bubblewrap's private
+    /tmp is invisible outside the sandbox. The control directory is bound at
+    its identical host path, so a private subdirectory there is the same file
+    for an editor running on either side.
+    """
+    path = control / 'tmp'
+    path.mkdir(mode=0o700, exist_ok=True)  # umask can only remove bits.
+    return path
+
+
 def session_file(value, store):
     """Accept a saved transcript only inside the shared store."""
     if not isinstance(value, str) or not value:
@@ -138,6 +151,7 @@ def command(real, options, control, grants, blocked=()):
             '--tmpfs', '/tmp', '--tmpfs', '/run',
             '--bind', str(control), '/run/a4a-pi',
             '--setenv', 'PI_CODING_AGENT_DIR', str(control / 'agent'),
+            '--setenv', 'TMPDIR', str(control / 'tmp'),
             '--unsetenv', 'PI_CODING_AGENT_SESSION_DIR',
             '--unsetenv', 'DBUS_SESSION_BUS_ADDRESS', '--unsetenv', 'SSH_AUTH_SOCK',
             '--unsetenv', 'HERDR_SOCKET',
@@ -296,6 +310,7 @@ def main(state=None):
     source = os.environ.get('A4A_SOURCE_AGENT_DIR', os.environ.get('PI_CODING_AGENT_DIR', str(Path.home() / '.pi/agent')))
     seed_agent(Path(source), control / 'agent')
     link_sessions(project, control)
+    prompt_scratch(control)
     store = Path(os.path.realpath(project / 'sessions'))
     home = Path(os.environ.get('A4A_HOST_HOME', Path.home()))
     try:
