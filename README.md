@@ -234,5 +234,16 @@ License: GNU General Public License v3.0 or later. See [LICENSE](LICENSE).
 ## Release
 
 ```sh
-uv run scripts/release.py patch # or minor or major
+uv run scripts/release.py --dry-run # report the level and version chosen
+uv run scripts/release.py           # release with that automatic level
 ```
+
+The level comes from the Conventional Commits since the last `vX.Y.Z` tag, not
+from an argument. A `BREAKING CHANGE:` or `BREAKING-CHANGE:` footer, or a
+`type(scope)!:` or `type!:` header, makes it major; otherwise any `feat` makes
+it minor; otherwise any `fix` makes it patch. With none of those the script
+reports that there is nothing to release and exits without editing, tagging or
+pushing. Whole messages are read, so the footer counts even when the subject
+only says `fix(guard): ...`; prose that merely mentions the words does not.
+Before the first tag the whole history is examined. The script still refuses a
+dirty tree, an existing tag and a latest tag that disagrees with `pyproject.toml`.
