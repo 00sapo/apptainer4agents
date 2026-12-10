@@ -246,12 +246,15 @@ def run_child(args, request, permission_key, resize_info=None):
                 except (ValueError, KeyError):
                     pass  # Bubblewrap has not published the session PID yet.
             try:
-                current = os.get_terminal_size(sys.stdout.fileno())
-                if current != size and group is not None:
-                    # Confirm setsid has completed; never signal our own group.
-                    if group != os.getpgrp() and os.getpgid(group) == group:
-                        os.killpg(group, signal.SIGWINCH)
-                        size = current
+                # The host editor owns the terminal during an edit: leave its
+                # size alone and repaint Pi only after the edit has finished.
+                if not (request.parent / 'editor-active').exists():
+                    current = os.get_terminal_size(sys.stdout.fileno())
+                    if current != size and group is not None:
+                        # Confirm setsid has completed; never signal our own group.
+                        if group != os.getpgrp() and os.getpgid(group) == group:
+                            os.killpg(group, signal.SIGWINCH)
+                            size = current
             except (OSError, ValueError):
                 pass  # Non-interactive output or a child that has just exited.
             if request.is_file():

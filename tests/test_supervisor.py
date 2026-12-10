@@ -272,6 +272,37 @@ class SupervisorTests(unittest.TestCase):
             self.assertEqual(mode, 0o700)
             self.assertTrue(same_path)
 
+    def test_resize_pauses_while_the_host_editor_owns_the_terminal(self):
+        from unittest.mock import MagicMock
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            request = root / 'request.json'
+            marker = root / 'editor-active'
+            info = tempfile.TemporaryFile()
+            info.write(json.dumps({'child-pid': 424242}).encode())
+            info.seek(0)
+            child = MagicMock()
+            child.poll.return_value = 0
+            child.wait.return_value = 0
+            calls = []
+            def run():
+                calls.clear()
+                with patch.object(self.g.subprocess, 'Popen', return_value=child), \
+                     patch.object(self.g.os, 'get_terminal_size', return_value=(80, 24)), \
+                     patch.object(self.g.os, 'getpgrp', return_value=1), \
+                     patch.object(self.g.os, 'getpgid', return_value=424242), \
+                     patch.object(self.g.os, 'killpg',
+                                  side_effect=lambda group, sig: calls.append(group)):
+                    self.g.run_child([sys.executable, '-c', 'pass'], request, 'secret', info)
+                return list(calls)
+            try:
+                marker.write_text('1')
+                self.assertEqual(run(), [])
+                marker.unlink()
+                self.assertEqual(run(), [424242])
+            finally:
+                info.close()
+
     def test_invalid_session_fails_fast(self):
         with tempfile.TemporaryDirectory() as d:
             state = Path(d) / 'state'
