@@ -113,7 +113,7 @@ the available options and settings.
 Pi knows about three permission tools:
 
 - `request_write_access`: existing directory plus a non-empty reason; prompts
-  through pi's TUI/RPC UI, then restarts pi after approval.
+  through pi's TUI/RPC UI, then restarts pi as soon as that turn is saved.
 - `revoke_write_access`: removes the directory's grant and overlapping grants,
   then restarts pi. Previous writes are not undone.
 - `forward_host`: run a CLI directly on the host without restarting Pi. Approval
@@ -134,8 +134,10 @@ The extension reads and deletes a startup request key as a best-effort measure.
 This is cooperative approval, not isolation from hostile code in the Pi process.
 In particular, exact invocation approval does not freeze scripts or dependencies.
 
-After a write grant or a revocation, pi restarts with a new sandbox and continues
-automatically. Denying a request keeps the current run unchanged.
+After a write grant or a revocation, the wrapper stops pi as soon as that turn's
+messages are saved, without waiting for the model, restarts it with the new
+sandbox and resumes the conversation with the answered request in place.
+Denying a request keeps the current run unchanged.
 Grants last until the wrapper exits. Writes affect your real files immediately.
 Approval is cooperative: it is not tamper-proof against hostile pi extensions.
 
@@ -194,6 +196,9 @@ directories.
 `src/a4a/assets/pi-wrapper/guard.py` launches Bubblewrap and handles
 restarts. The home is mounted at both its original path and `/home/agent`.
 The working directory keeps its host path; `/workspace` is an additional alias.
+`request.ts` publishes its restart request when the turn is saved and
+re-activates its three tools on every session start, so a resumed transcript
+cannot leave `a4a run -- --continue` without them.
 
 Private pi state lives in `STATE/pi`, mounted at the same path inside the container.
 The foreground supervisor re-executes with argv[0] `pi` and

@@ -19,15 +19,15 @@ function setup({ notice, answer = true, scope = 'once', listen = true } = {}) {
   const pending = new Map();
   if (notice) files.set('/run/a4a-pi/notice.txt', notice);
   const fs = {
-    writeFileSync: (name, text) => files.set(name, text),
-    renameSync: (from, to) => { files.set(to, files.get(from)); files.delete(from); },
+    writeFileSync: (name, text) => { state.fsWrites.write++; files.set(name, text); },
+    renameSync: (from, to) => { state.fsWrites.rename++; files.set(to, files.get(from)); files.delete(from); },
     readFileSync: name => {
       if (!files.has(name)) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
       return files.get(name);
     },
     unlinkSync: name => files.delete(name),
   };
-  const state = { files, tools: {}, handlers: {}, sent: [], confirmations: 0, selections: [], requests: [], toolsCalled: 0, blocked: [] };
+  const state = { files, tools: {}, handlers: {}, sent: [], confirmations: 0, selections: [], requests: [], toolsCalled: 0, blocked: [], active: ['read', 'bash', 'edit', 'write'], setCalls: [], fsWrites: { write: 0, rename: 0 } };
   // Same shape as the shared Pi event bus: one emitter, no listener required.
   const bus = new EventEmitter();
   // Event payloads come from the extension VM realm, so record plain host objects.
@@ -70,6 +70,8 @@ function setup({ notice, answer = true, scope = 'once', listen = true } = {}) {
       registerTool: tool => { state.tools[tool.name] = tool; state.toolsCalled++; },
       on: (name, handler) => { state.handlers[name] = handler; },
       sendMessage: (message, options) => state.sent.push({ message, options }),
+      getActiveTools: () => [...state.active],
+      setActiveTools: names => { state.setCalls.push([...names]); state.active = [...names]; },
       events: {
         on: (name, handler) => { bus.on(name, handler); return () => bus.off(name, handler); },
         emit: (name, data) => bus.emit(name, data),
@@ -132,13 +134,16 @@ assert.equal(normal.confirmations, 0);
 assert.deepEqual(normal.blocked, [], 'invalid input opens no dialog');
 assert.equal(normal.request(), null);
 
-// A valid request is confirmed, then published only after the transcript is saved.
+// A valid request is confirmed, then published only after the turn is saved.
 const ok = await normal.tools.request_write_access.execute('id', { directory: '/home/agent/project', reason: '  Run tests  ' }, null, null, normal.ctx);
 assert.equal(ok.isError, undefined);
 assert.equal(normal.confirmations, 1);
 assert.deepEqual(normal.blocked, [{ active: true, label: 'Write access approval' }, { active: false }]);
+assert.match(ok.content[0].text, /Pi restarts now with the grant/);
+assert.match(ok.content[0].text, /writable from the next turn/);
 assert.equal(normal.request(), null, 'must wait until the turn ends');
-await normal.handlers.agent_end({}, normal.ctx);
+await normal.handlers.turn_end({}, normal.ctx);
+assert.deepEqual(normal.fsWrites, { write: 1, rename: 1 }, 'turn_end publishes exactly once');
 assert.deepEqual(normal.request(), {
   directory: '/home/agent/project',
   reason: 'Run tests',
@@ -146,7 +151,17 @@ assert.deepEqual(normal.request(), {
   session: '/var/tmp/a4a-pi-sessions/key/agent/sessions/test.jsonl',
 });
 await normal.handlers.agent_end({}, normal.ctx);
+assert.deepEqual(normal.fsWrites, { write: 1, rename: 1 }, 'agent_end does not publish twice');
 assert.equal(normal.files.has('/run/a4a-pi/request.tmp'), false);
+
+// A state with no turn_end still publishes once from agent_end's fallback.
+const fallback = setup();
+await fallback.tools.request_write_access.execute('id', { directory: '/home/agent/project', reason: 'Fallback test' }, null, null, fallback.ctx);
+assert.deepEqual(fallback.fsWrites, { write: 0, rename: 0 });
+await fallback.handlers.agent_end({}, fallback.ctx);
+assert.deepEqual(fallback.fsWrites, { write: 1, rename: 1 }, 'agent_end fallback publishes exactly once');
+assert.equal(fallback.request().reason, 'Fallback test');
+assert.equal(fallback.files.has('/run/a4a-pi/request.tmp'), false);
 
 // Denial is an error and publishes nothing.
 const deniedState = setup({ answer: false });
@@ -159,14 +174,23 @@ assert.equal(deniedState.request(), null);
 
 // Revocation is published for the supervisor.
 const revokeState = setup();
-await revokeState.tools.revoke_write_access.execute('id', { directory: '/home/agent/project', reason: 'done' }, null, null, revokeState.ctx);
-await revokeState.handlers.agent_end({}, revokeState.ctx);
+const revoked = await revokeState.tools.revoke_write_access.execute('id', { directory: '/home/agent/project', reason: 'done' }, null, null, revokeState.ctx);
+assert.match(revoked.content[0].text, /Revocation recorded/);
+assert.match(revoked.content[0].text, /restarts now without the grant/);
+await revokeState.handlers.turn_end({}, revokeState.ctx);
 assert.equal(revokeState.request().action, 'revoke');
 assert.deepEqual(revokeState.blocked, [], 'no dialog, no blocked span');
 
 // Ordinary startup is silent.
 await normal.handlers.session_start({}, normal.ctx);
 assert.equal(normal.sent.length, 0);
+
+// A resumed transcript can lack extension tools; session_start restores the complete loadout once.
+const resumedTools = setup();
+await resumedTools.handlers.session_start({}, resumedTools.ctx);
+assert.deepEqual(resumedTools.setCalls.at(-1), ['read', 'bash', 'edit', 'write', 'forward_host', 'revoke_write_access', 'request_write_access']);
+await resumedTools.handlers.session_start({}, resumedTools.ctx);
+assert.equal(resumedTools.setCalls.length, 1, 'active tools are already complete on the second start');
 
 // After a supervisor restart, the notice triggers exactly one automatic turn.
 const restarted = setup({ notice: 'Write access was granted to /home/agent/project.' });
@@ -281,4 +305,4 @@ const noHerdr = setup({ listen: false });
 const noHerdrResult = await noHerdr.tools.request_write_access.execute('id', { directory: '/home/agent/project', reason: 'test' }, null, null, noHerdr.ctx);
 assert.equal(noHerdrResult.isError, undefined);
 assert.deepEqual(noHerdr.blocked, []);
-console.log('PASS: keyed permissions, consumed key, escape approval/reuse/denial, restart notices, herdr blocked spans');
+console.log('PASS: keyed permissions, turn_end publication, active tool restoration, consumed key, escape approval/reuse/denial, restart notices, herdr blocked spans');
