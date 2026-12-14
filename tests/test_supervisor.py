@@ -384,7 +384,7 @@ class SupervisorTests(unittest.TestCase):
             self.assertEqual(tmp.name, 'tmp')
             self.assertEqual(tmp.parent.parent.name, 'runs')
             self.assertIn(str(state), str(tmp))
-            self.assertEqual(mode, 0o700)
+            self.assertEqual(mode, 0o1777)
             self.assertTrue(same_path)
 
     def test_host_editor_token_and_bootstrap(self):

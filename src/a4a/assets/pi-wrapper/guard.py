@@ -98,15 +98,17 @@ def link_sessions(project, control):
 
 
 def prompt_scratch(control):
-    """Keep Pi temporary files reachable from the host.
+    """Keep Pi temporary files reachable from the host and across restarts.
 
-    Pi's external editor writes prompts under TMPDIR, but Bubblewrap's private
-    /tmp is invisible outside the sandbox. The control directory is bound at
-    its identical host path, so a private subdirectory there is the same file
-    for an editor running on either side.
+    Pi's external editor writes prompts under TMPDIR, and an editor running on
+    the host needs the same file, so the directory keeps its host path.
+    command() mounts it at /tmp too, so ordinary temporary files survive a
+    restart. It is world-writable and sticky like /tmp because apt and other
+    tools drop privileges and expect those permissions.
     """
     path = control / 'tmp'
-    path.mkdir(mode=0o700, exist_ok=True)  # umask can only remove bits.
+    path.mkdir(mode=0o1777, exist_ok=True)
+    path.chmod(0o1777)  # umask can only remove bits.
     return path
 
 
@@ -162,8 +164,8 @@ def command(real, options, control, grants, blocked=(), editor_key=''):
     args = ['bwrap', '--die-with-parent', '--new-session', '--unshare-user',
             '--unshare-pid', '--unshare-ipc', '--unshare-uts', '--cap-drop', 'ALL',
             '--bind', '/', '/', '--proc', '/proc', '--dev', '/dev',
-            '--tmpfs', '/tmp', '--tmpfs', '/run',
-            '--bind', str(control), '/run/a4a-pi',
+            '--tmpfs', '/run',
+            '--bind', str(control), '/run/a4a-pi', '--bind', str(control / 'tmp'), '/tmp',
             '--setenv', 'PI_CODING_AGENT_DIR', str(control / 'agent'),
             '--setenv', 'TMPDIR', str(control / 'tmp'),
             '--unsetenv', 'PI_CODING_AGENT_SESSION_DIR',

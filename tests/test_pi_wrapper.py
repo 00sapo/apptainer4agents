@@ -200,7 +200,7 @@ class GuardTests(unittest.TestCase):
             control.mkdir(parents=True)
             tmp = self.g.prompt_scratch(control)
             self.assertEqual(tmp, control / 'tmp')
-            self.assertEqual(stat.S_IMODE(tmp.stat().st_mode), 0o700)
+            self.assertEqual(stat.S_IMODE(tmp.stat().st_mode), 0o1777)
             args = self.g.command('/real/pi', [], control, [])
             triples = [args[i:i+3] for i in range(len(args)-2)]
             pairs = [args[i:i+2] for i in range(len(args)-1)]
@@ -210,15 +210,22 @@ class GuardTests(unittest.TestCase):
             self.assertIn(['--bind', str(control), str(control)], triples)
             setenv = args[args.index('TMPDIR')-1:args.index('TMPDIR')+2]
             self.assertEqual(setenv, ['--setenv', 'TMPDIR', str(tmp)])
-            # Ordinary temporary files stay in the private tmpfs on the host side.
-            self.assertIn(['--tmpfs', '/tmp'], pairs)
+            # /tmp is the same private directory on the host side, so ordinary
+            # temporary files stay private and therefore survive restarts.
+            self.assertIn(['--bind', str(tmp), '/tmp'], triples)
+            self.assertNotIn(['--tmpfs', '/tmp'], pairs)
             self.assertNotEqual(setenv[2], '/tmp')
             (tmp / 'prompt.md').write_text('typed by the user')
             self.assertEqual((Path(d) / 'runs/run-one/tmp/prompt.md').read_text(),
                              'typed by the user')
             # A restart reuses the same private directory.
+            (tmp / 'kept.txt').write_text('survives approval restart')
+            restart_args = self.g.command('/real/pi', [], control, [])
+            restart_triples = [restart_args[i:i+3] for i in range(len(restart_args)-2)]
+            self.assertIn(['--bind', str(tmp), '/tmp'], restart_triples)
+            self.assertTrue((tmp / 'kept.txt').exists())
             self.assertEqual(self.g.prompt_scratch(control), tmp)
-            self.assertEqual(stat.S_IMODE(tmp.stat().st_mode), 0o700)
+            self.assertEqual(stat.S_IMODE(tmp.stat().st_mode), 0o1777)
 
     def test_private_agent_state(self):
         with tempfile.TemporaryDirectory() as d:
