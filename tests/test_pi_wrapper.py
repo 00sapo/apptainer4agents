@@ -248,6 +248,61 @@ class GuardTests(unittest.TestCase):
         self.assertIn('PI_CODING_AGENT_DIR', args)
         self.assertIn('/tmp/control/agent', args)
 
+    def test_seed_agent_adds_agents_to_existing_target(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            source = root / 'host-agent'
+            source.mkdir()
+            (source / 'settings.json').write_text('host')
+            (source / 'agents').mkdir()
+            (source / 'agents/custom.md').write_text('agent')
+            target = root / 'private-agent'
+            self.g.seed_agent(source, target)
+            self.assertEqual((target / 'settings.json').read_text(), 'host')
+            self.assertTrue((target / 'agents').is_symlink())
+            self.assertEqual((target / 'agents/custom.md').read_text(), 'agent')
+            legacy = root / 'legacy-agent'
+            legacy.mkdir()
+            (legacy / 'settings.json').write_text('private')
+            self.g.seed_agent(source, legacy)
+            self.assertTrue((legacy / 'agents').is_symlink())
+            self.assertEqual((legacy / 'settings.json').read_text(), 'private')
+            self.g.seed_agent(source, legacy)
+            self.assertEqual((legacy / 'agents').resolve(), (source / 'agents').resolve())
+
+    def test_seed_agent_loads_whole_tree_preserving_symlinks(self):
+        import stat
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            source = root / 'host-agent'
+            source.mkdir()
+            (source / 'settings.json').write_text('{}')
+            (source / 'custom-dir').mkdir()
+            (source / 'custom-dir/file.txt').write_text('dir')
+            (source / 'arbitrary.conf').write_text('conf')
+            (root / 'linked-file.txt').write_text('linked')
+            (source / 'link-to-file').symlink_to(root / 'linked-file.txt')
+            (source / 'dangling').symlink_to('/nonexistent/target')
+            target = root / 'private-agent'
+            self.g.seed_agent(source, target)
+            self.assertTrue((target / 'custom-dir').is_symlink())
+            self.assertEqual((target / 'custom-dir').resolve(), (source / 'custom-dir').resolve())
+            self.assertEqual((target / 'arbitrary.conf').read_text(), 'conf')
+            self.assertEqual(stat.S_IMODE((target / 'arbitrary.conf').stat().st_mode), 0o600)
+            for name in ('link-to-file', 'dangling'):
+                self.assertTrue((target / name).is_symlink())
+                self.assertEqual(self.g.os.readlink(target / name), self.g.os.readlink(source / name))
+            self.assertEqual((target / 'link-to-file').read_text(), 'linked')
+            self.assertFalse((target / 'dangling').exists())
+            (target / 'settings.json').write_text('private')
+            (source / 'added.txt').write_text('new')
+            (source / 'added-link').symlink_to(root / 'linked-file.txt')
+            self.g.seed_agent(source, target)
+            self.assertEqual((target / 'settings.json').read_text(), 'private')
+            self.assertEqual((target / 'added.txt').read_text(), 'new')
+            self.assertTrue((target / 'added-link').is_symlink())
+            self.assertEqual(self.g.os.readlink(target / 'added-link'), self.g.os.readlink(source / 'added-link'))
+
     def test_grant_is_explicit(self):
         args = self.g.command('/real/pi', [], Path('/tmp/control'), [Path('/home/agent/project')])
         i = args.index('/home/agent/project')
