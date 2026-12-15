@@ -58,19 +58,26 @@ def reason_from(data):
 
 
 def seed_agent(source, target):
-    """Copy mutable pi state once; reuse installed resources read-only."""
-    if target.exists():
-        return
-    target.mkdir(mode=0o700)
+    """Mirror the whole source pi config tree, except .lock files and sessions.
+
+    Directories become symlinks; source symlinks are recreated as symlinks with
+    the same target; regular files are copied once (mode 0600), never
+    overwriting existing private state.
+    """
+    if not target.exists():
+        target.mkdir(mode=0o700)
     if not source.is_dir():
         return
-    resources = {'npm', 'extensions', 'skills', 'prompts', 'themes', 'node_modules'}
     for item in source.iterdir():
         if item.name.endswith('.lock') or item.name == 'sessions':
             continue
         dest = target / item.name
-        if item.name in resources:
-            dest.symlink_to(item.resolve(), target_is_directory=item.is_dir())
+        if dest.exists() or dest.is_symlink():
+            continue
+        if item.is_symlink():
+            dest.symlink_to(os.readlink(item))
+        elif item.is_dir():
+            dest.symlink_to(item.resolve(), target_is_directory=True)
         elif item.is_file():
             shutil.copyfile(item, dest)
             dest.chmod(0o600)
