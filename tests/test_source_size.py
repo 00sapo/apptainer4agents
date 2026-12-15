@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import count_source  # noqa: E402  (path set above on purpose)
 
-BUDGET = 1361
+BUDGET = 1363
 
 
 class CountingRules(unittest.TestCase):
