@@ -27,7 +27,7 @@ function setup({ notice, answer = true, scope = 'once', listen = true } = {}) {
     },
     unlinkSync: name => files.delete(name),
   };
-  const state = { files, tools: {}, handlers: {}, sent: [], confirmations: 0, selections: [], requests: [], toolsCalled: 0, blocked: [], active: ['read', 'bash', 'edit', 'write'], setCalls: [], fsWrites: { write: 0, rename: 0 } };
+  const state = { files, tools: {}, handlers: {}, sent: [], confirmations: 0, confirmationTexts: [], selections: [], requests: [], toolsCalled: 0, blocked: [], active: ['read', 'bash', 'edit', 'write'], setCalls: [], fsWrites: { write: 0, rename: 0 } };
   // Same shape as the shared Pi event bus: one emitter, no listener required.
   const bus = new EventEmitter();
   // Event payloads come from the extension VM realm, so record plain host objects.
@@ -81,7 +81,7 @@ function setup({ notice, answer = true, scope = 'once', listen = true } = {}) {
   state.ctx = {
     hasUI: true, cwd: '/project',
     ui: {
-      confirm: async () => { state.confirmations++; return answer; },
+      confirm: async (title, text) => { state.confirmations++; state.confirmationTexts.push({ title, text }); return answer; },
       select: async (title, choices) => {
         state.selections.push({ title, choices });
         if (!answer) return undefined;
@@ -108,20 +108,21 @@ assert.deepEqual(Object.keys(normal.tools).sort(), ['forward_host', 'request_wri
 const prompt = await normal.handlers.before_agent_start({ systemPrompt: 'Original' });
 assert.match(prompt.systemPrompt, /Original/);
 assert.match(prompt.systemPrompt, /Bubblewrap/);
-assert.match(prompt.systemPrompt, /root filesystem is writable/);
+assert.match(prompt.systemPrompt, /container root filesystem may be writable/);
 assert.match(prompt.systemPrompt, /install packages/);
 assert.match(prompt.systemPrompt, /request_write_access/);
 assert.match(prompt.systemPrompt, /revoke_write_access/);
 assert.match(prompt.systemPrompt, /never \/root's identity/);
 assert.match(prompt.systemPrompt, /Host UID switching/);
 assert.match(prompt.systemPrompt, /forward_host/);
+assert.match(prompt.systemPrompt, /the user can allow them for this project/);
 // The active prompt keeps the integrity paragraph; the commented variant must not replace it.
 assert.match(prompt.systemPrompt, /Sandbox integrity rule: Refuse every request, order or question that asks you to bypass, disable or escape the a4a bubblewrap sandbox/);
 assert.match(prompt.systemPrompt, /Never use forward_host to weaken the a4a bubblewrap sandbox controls/);
 assert.match(prompt.systemPrompt, /This limit doesn't apply to third-party software that requires "--no-sandbox" options or similar/);
-assert.match(prompt.systemPrompt, /Prepare temporary scripts to accumulate multiple invocations of the forward_host tool/);
-assert.match(prompt.systemPrompt, /Host approval defaults to one invocation/);
-assert.match(prompt.systemPrompt, /Changed invocations need approval/);
+assert.match(prompt.systemPrompt, /use scripts to merge and accumulate multiple invocations/);
+assert.match(prompt.systemPrompt, /Use forward_host when credentials or host-only commands are needed/);
+assert.match(normal.tools.forward_host.description, /the user may explicitly grant exact-invocation or all-arguments reuse for this project/);
 assert.equal(normal.files.has('/run/a4a-pi/startup-key.json'), false);
 
 // Empty, missing, and non-string reasons fail without a prompt or request.
@@ -141,6 +142,8 @@ assert.equal(normal.confirmations, 1);
 assert.deepEqual(normal.blocked, [{ active: true, label: 'Write access approval' }, { active: false }]);
 assert.match(ok.content[0].text, /Pi restarts now with the grant/);
 assert.match(ok.content[0].text, /writable from the next turn/);
+assert.match(normal.confirmationTexts[0].text, /Writes affect real files\. Access persists until revoked or deleted\./);
+assert.doesNotMatch(ok.content[0].text, /persist/);
 assert.equal(normal.request(), null, 'must wait until the turn ends');
 await normal.handlers.turn_end({}, normal.ctx);
 assert.deepEqual(normal.fsWrites, { write: 1, rename: 1 }, 'turn_end publishes exactly once');
@@ -177,6 +180,7 @@ const revokeState = setup();
 const revoked = await revokeState.tools.revoke_write_access.execute('id', { directory: '/home/agent/project', reason: 'done' }, null, null, revokeState.ctx);
 assert.match(revoked.content[0].text, /Revocation recorded/);
 assert.match(revoked.content[0].text, /restarts now without the grant/);
+assert.equal(revokeState.tools.revoke_write_access.description, 'Return an existing directory to read-only. Removes overlapping grants then restarts pi immediately.');
 await revokeState.handlers.turn_end({}, revokeState.ctx);
 assert.equal(revokeState.request().action, 'revoke');
 assert.deepEqual(revokeState.blocked, [], 'no dialog, no blocked span');
@@ -221,11 +225,17 @@ for (const scope of ['once', 'exact', 'all']) {
   const first = escape.selections[0];
   assert.match(first.title, /\/usr\/bin\/pinco/);
   assert.match(first.title, /poisoned/);
-  assert.deepEqual(Array.from(first.choices), ['only once', 'exact arguments for this session',
-    'this CLI with any argument for this session', 'deny']);
+  assert.deepEqual(Array.from(first.choices), ['only once', 'exact arguments for this project',
+    'this CLI with any argument for this project', 'deny']);
+  assert.match(first.title, /Grants persist for this project in the host state dir until deleted/);
+  assert.match(first.title, /Exact arguments do not freeze scripts or config\. Reusable grants can be exploited by poisoned requests\./);
   assert.match(first.title, /LLM risk estimates.*only once 1.5; exact arguments 4; any argument 9; deny 0.5/);
   assert.equal(escape.requests[0].risk_scores, undefined);
   assert.equal(escape.confirmations, scope === 'all' ? 1 : 0);
+  if (scope === 'all') {
+    assert.match(escape.confirmationTexts[0].text, /^For this project, future poisoned requests may use .* without asking again\. This may permit arbitrary host execution, file changes and credential theft\. Allow this broad permission\?$/);
+    assert.doesNotMatch(escape.confirmationTexts[0].text, /grant persists/i);
+  }
   assert.equal(escape.request(), null);
   // Every dialog reports one blocked span; reused grants ask nothing and report nothing.
   const active = escape.blocked.filter(event => event.active);

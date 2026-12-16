@@ -100,6 +100,27 @@ class GuardTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.g.validate(str(root / 'escape'), [root])
 
+    def test_persisted_write_grants_validate_and_revoke(self):
+        import json
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            valid = root / 'valid'
+            outside = root / 'outside'
+            valid.mkdir()
+            outside.mkdir()
+            store = root / 'state/project/write-grants.json'
+            store.parent.mkdir(parents=True)
+            store.write_text(json.dumps([str(valid)]))
+            grants = self.g.load_grants(store, [valid])
+            self.assertEqual(grants, [valid])
+            grants = self.g.revoke(grants, valid)
+            store.write_text(json.dumps([str(g) for g in grants]))
+            self.assertEqual(json.loads(store.read_text()), [])
+            store.write_text(json.dumps([str(valid), str(outside), None, '/missing']))
+            self.assertEqual(self.g.load_grants(store, [valid]), [])
+            store.write_text('{corrupt')
+            self.assertEqual(self.g.load_grants(store, [valid]), [])
+
     def test_sandbox_readonly_and_private_namespaces(self):
         args = self.g.command('/real/pi', [], Path('/tmp/control'), [])
         self.assertIn('--ro-bind', args)

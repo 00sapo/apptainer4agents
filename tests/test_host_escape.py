@@ -41,6 +41,39 @@ class HostEscape(unittest.TestCase):
             self.run_prepared(prepared, 'once')
         self.assertFalse(self.prepare()['approved'])
 
+    def test_persisted_exact_and_broad_grants_validate_identity(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as d:
+            executable = Path(d) / 'helper'
+            executable.write_text('#!/bin/sh\\necho helper\\n')
+            executable.chmod(0o755)
+            store = Path(d) / 'project/host-grants.json'
+            with patch.object(host.shutil, 'which', return_value=str(executable)):
+                broker = host.Broker(self.key, store=store)
+                prepared = broker.prepare({'command': 'helper', 'args': ['one'], 'directory': d})
+                with patch.object(host.subprocess, 'run', return_value=host.subprocess.CompletedProcess([], 0, b'', b'')):
+                    broker.handle({'action': 'run', 'key': self.key, 'token': prepared['token'], 'approval': 'exact'})
+                    prepared = broker.prepare({'command': 'helper', 'args': ['two'], 'directory': d})
+                    broker.handle({'action': 'run', 'key': self.key, 'token': prepared['token'], 'approval': 'all'})
+                saved_exact, saved_broad = broker.exact.copy(), broker.broad.copy()
+                loaded = host.Broker(self.key, store=store)
+                self.assertEqual(loaded.exact, saved_exact)
+                self.assertEqual(loaded.broad, saved_broad)
+                self.assertTrue(loaded.prepare({'command': 'helper', 'args': ['one'], 'directory': d})['approved'])
+                self.assertTrue(loaded.prepare({'command': 'helper', 'args': ['different'], 'directory': d})['approved'])
+                changed_identity = ('changed',) + host.Broker.identity(str(executable))[1:]
+                store.write_text(json.dumps({'exact': [{'identity': list(changed_identity), 'args': ['one'],
+                                                        'directory': d, 'timeout_seconds': 60}],
+                                             'broad': [{'identity': ['missing-executable']},
+                                                       {'identity': list(changed_identity)}]}))
+                dropped = host.Broker(self.key, store=store)
+                self.assertFalse(dropped.exact)
+                self.assertFalse(dropped.broad)
+            empty = host.Broker(self.key)
+            self.assertFalse(empty.store)
+            self.assertFalse(empty.exact)
+            self.assertFalse(empty.broad)
+
     def test_exact_grants_bind_args_directory_timeout_and_executable(self):
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as d:

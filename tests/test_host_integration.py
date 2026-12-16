@@ -12,6 +12,7 @@ class HostIntegration(unittest.TestCase):
         text = (root / 'src/a4a/assets/launcher.sh').read_text()
         self.assertIn('set -- /usr/bin/python3 /opt/a4a/pi-wrapper/guard.py "$@"', text)
         self.assertIn('A4A_PI_STATE', text)
+        self.assertIn('export A4A_PROJECT=$PROJECT', text)
         self.assertNotIn('"$HERDR" "$@"', text)
 
     def test_update_command_keeps_guard_and_replaces_only_pi(self):

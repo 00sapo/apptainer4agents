@@ -22,14 +22,34 @@ PROMPT_LIMIT = 1 << 20
 
 
 class Broker:
-    def __init__(self, key, editor=None, editor_key=''):
+    def __init__(self, key, editor=None, editor_key='', store=None):
         self.key = key
         self.editor = editor
         self.editor_key = editor_key
+        self.store = Path(store) if store is not None else None
         self.exact = set()
         self.broad = set()
         self.pending = {}
         self.lock = threading.Lock()
+        self.load_grants()
+
+    def load_grants(self):
+        def checked(record):
+            identity = tuple(record['identity'])
+            return identity if self.identity(identity[0]) == identity else None
+        try:
+            data = json.loads(self.store.read_text()) if self.store else {}
+            self.exact |= {(identity, tuple(r['args']), r['directory'], r['timeout_seconds']) for r in data.get('exact', []) if (identity := checked(r))}
+            self.broad |= {identity for r in data.get('broad', []) if (identity := checked(r))}
+        except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError):
+            pass
+
+    def save_grants(self):
+        if self.store is None:
+            return
+        data = {'exact': [{'identity': list(identity), 'args': list(args), 'directory': directory, 'timeout_seconds': timeout} for identity, args, directory, timeout in self.exact], 'broad': [{'identity': list(identity)} for identity in self.broad]}
+        self.store.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.store.write_text(json.dumps(data))
 
     @staticmethod
     def identity(executable):
@@ -94,8 +114,10 @@ class Broker:
                 raise ValueError('Invocation has not been approved')
             if scope == 'exact':
                 self.exact.add(exact)
+                self.save_grants()
             elif scope == 'all':
                 self.broad.add(identity)
+                self.save_grants()
         timeout = invocation['timeout_seconds']
         try:
             result = subprocess.run([invocation['executable'], *invocation['args']],
@@ -350,6 +372,8 @@ def main():
     # tcsetpgrp would stop the wrapper on SIGTTOU; the editor gets the default back.
     signal.signal(signal.SIGTTOU, signal.SIG_IGN)
     state = Path(os.environ['A4A_STATE']).resolve() / 'pi' if os.environ.get('A4A_STATE') else None
+    project = os.environ.get('A4A_PROJECT')
+    project_store = state / hashlib.sha256(str(Path(project).resolve()).encode()).hexdigest()[:20] / 'host-grants.json' if state and project else None
     editor = HostEditor(state)
     with tempfile.TemporaryDirectory(prefix='a4a-host-') as directory:
         key = secrets.token_hex(32)
@@ -361,7 +385,7 @@ def main():
         bootstrap.chmod(0o600)
         for name in ('SIGTERM', 'SIGHUP'):
             signal.signal(getattr(signal, name), lambda signum, frame: editor.interrupt(signum))
-        server = serve(root / 'broker.sock', Broker(key, editor, editor_key))
+        server = serve(root / 'broker.sock', Broker(key, editor, editor_key, project_store))
         endpoint = '/tmp/a4a-host-broker'
         argv[2:2] = ['--bind', f'{root}:{endpoint}', '--env', f'A4A_HOST_BROKER={endpoint}']
         try:

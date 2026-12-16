@@ -29,6 +29,14 @@ def revoke(grants, path):
     return [g for g in grants if g != path and g not in path.parents and path not in g.parents]
 
 
+def load_grants(path, roots):
+    try:
+        values = json.loads(path.read_text())
+        return [validate(value, roots) for value in values] if isinstance(values, list) else []
+    except (OSError, ValueError, TypeError):
+        return []
+
+
 def host_home():
     """The launching user's home, which is not this supervisor's HOME.
 
@@ -333,6 +341,8 @@ def main(state=None):
     key = hashlib.sha256(str(roots[1]).encode()).hexdigest()[:20]
     project = state / key
     project.mkdir(mode=0o700, exist_ok=True)
+    grants_path = project / 'write-grants.json'
+    grants = load_grants(grants_path, roots)
     control = session_control(project)
     advertise_supervisor(control)
     lock = open(control / 'supervisor.lock', 'w')
@@ -397,6 +407,7 @@ def main(state=None):
             options = resume_options(options, session)
             if data.get('action') == 'revoke':
                 grants = revoke(grants, path)
+                grants_path.write_text(json.dumps([str(g) for g in grants]))
                 (control / 'notice.txt').write_text(f'Write access was revoked for {str(path)!r} and overlapping grants.')
                 continue
             # Only the extension can observe the user, and it publishes grants alone.
@@ -404,6 +415,7 @@ def main(state=None):
                 print(f'Ignored unapproved write request for {str(path)!r}.', file=sys.stderr)
                 continue
             grants.append(path)
+            grants_path.write_text(json.dumps([str(g) for g in grants]))
             (control / 'notice.txt').write_text(f'Write access was granted to {str(path)!r}. Other paths remain read-only.')
     finally:
         # One exit path: the bridge and the supervisor lock are always released.

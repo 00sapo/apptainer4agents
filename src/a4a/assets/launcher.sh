@@ -186,6 +186,7 @@ else
     set -- /usr/bin/python3 /opt/a4a/pi-wrapper/guard.py "$@"
 fi
 if [[ $ACTION == run ]]; then
+    export A4A_PROJECT=$PROJECT
     exec "${A4A_HOST_PYTHON:-python3}" "$BASE/pi-wrapper/host.py" \
         apptainer "${args[@]}" "${EXTRA[@]}" "$IMAGE" "$@"
 fi
