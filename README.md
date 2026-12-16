@@ -70,7 +70,8 @@ a4a run -- -c                  # Continue the last conversation
 a4a run -- --model MODEL
 a4a --gpu nvidia run           # If GPU was not enabled during build
 a4a update                     # Install the latest pi inside the existing container
-a4a shell                      # Start the shell inside the container
+a4a shell                      # Start the shell inside the container (no bubblewrap, yes apptainer)
+a4a shell -c (which pi)        # Start pi with apptainer and no bubblewrap
 ```
 
 ### Installation
@@ -130,17 +131,6 @@ Estimates consider the command and permission reuse; they are not probabilities
 or safety guarantees, and the same LLM requesting execution can misjudge risk.
 Scores never grant permission or replace your approval.
 
-The extension reads and deletes a startup request key as a best-effort measure.
-This is cooperative approval, not isolation from hostile code in the Pi process.
-In particular, exact invocation approval does not freeze scripts or dependencies.
-
-After a write grant or a revocation, the wrapper stops pi as soon as that turn's
-messages are saved, without waiting for the model, restarts it with the new
-sandbox and resumes the conversation with the answered request in place.
-Denying a request keeps the current run unchanged.
-Grants last until the wrapper exits. Writes affect your real files immediately.
-Approval is cooperative: it is not tamper-proof against hostile pi extensions.
-
 | Option | Effect |
 | --- | --- |
 | `--state DIR` | Store the environment elsewhere. |
@@ -153,16 +143,8 @@ Approval is cooperative: it is not tamper-proof against hostile pi extensions.
 | `--help` | Command help. |
 | `--version` | Print the installed a4a version. |
 
-Options precede the command; pi arguments follow `--`.
-Host NVIDIA/AMD drivers are required for GPU access. A GPU selected during build
-is reused by plain `./a4a run`; the build does not install host drivers.
-Pi's Bubblewrap sandbox preserves GPU device nodes exposed by Apptainer
-(NVIDIA, DRM and AMD KFD), without sharing the whole `/dev` tree.
-
-The same values live in `config.toml` as `root`, `writable`, `gpu`, `gui`,
+Some config values live in `config.toml` as `root`, `writable`, `gpu`, `gui`,
 `state`, and `extra` (extra Apptainer arguments). Command-line flags win.
-Unknown keys and invalid values stop the launch with the file path in the
-message, so a typo cannot silently change mounts.
 
 To discard container system changes, stop all container processes first:
 
@@ -170,9 +152,6 @@ To discard container system changes, stop all container processes first:
 rm -rf -- ~/.local/share/apptainer4agents/rootfs
 a4a build
 ```
-
-Use your actual state path if customized. This deletes system changes, not your
-host home. There is no overlay or undo for writes already made to the host.
 
 ## Hidden sensitive files
 
@@ -219,6 +198,18 @@ attention. Without that integration approvals still work, but panes are not
 marked. Ovis must be able to inspect the container
 processes and read the advertised host paths; full browser integration remains
 to be verified. Existing old sessions are not migrated to the new host state.
+
+The extension reads and deletes a startup request key as a best-effort measure.
+This is cooperative approval, not isolation from hostile code in the Pi process.
+In particular, exact invocation approval does not freeze scripts or dependencies.
+
+After a write grant or a revocation, the wrapper stops pi as soon as that turn's
+messages are saved, without waiting for the model, restarts it with the new
+sandbox and resumes the conversation with the answered request in place.
+Denying a request keeps the current run unchanged.
+Grants last until the wrapper exits. Writes affect your real files immediately.
+Approval is cooperative: it is not tamper-proof against hostile pi extensions.
+
 
 Checks:
 
