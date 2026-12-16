@@ -26,7 +26,7 @@ class HostEscape(unittest.TestCase):
         return self.broker.handle(data)
 
     def prepare(self, **overrides):
-        return self.request(action='prepare', **overrides)
+        return self.request(action='prepare', **{'timeout_seconds': 60, **overrides})
 
     def run_prepared(self, prepared, scope=None):
         return self.broker.handle(dict(action='run', key=self.key,
@@ -148,6 +148,10 @@ class HostEscape(unittest.TestCase):
         for name in ['/bin/sh', '../sh', 'sh -c', 'echo;id']:
             with self.assertRaises(ValueError):
                 self.prepare(command=name)
+
+    def test_timeout_is_required_without_upper_bound(self):
+        self.assertRaises(ValueError, self.request, action='prepare', timeout_seconds=None)
+        self.assertEqual(self.prepare(timeout_seconds=86400)['invocation']['timeout_seconds'], 86400)
 
     def test_streams_exit_and_timeout(self):
         from unittest.mock import patch

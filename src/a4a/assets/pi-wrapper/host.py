@@ -1,6 +1,7 @@
 """Forward approved CLI commands and edits on the real host, outside Apptainer."""
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -62,11 +63,11 @@ class Broker:
         if not isinstance(name, str) or not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.+-]*', name):
             raise ValueError('Expected a bare executable name')
         args = data.get('args', [])
-        timeout = data.get('timeout_seconds', 60)
+        timeout = data.get('timeout_seconds')
         if not isinstance(args, list) or not all(isinstance(a, str) and '\0' not in a for a in args):
             raise ValueError('Expected a list of arguments without NUL bytes')
-        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 1 <= timeout <= 3600:
-            raise ValueError('Timeout must be between 1 and 3600 seconds')
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or timeout < 1:
+            raise ValueError('Timeout is required and must be at least 1 second')
         directory = str(Path(data.get('directory') or Path.cwd()).resolve(strict=True))
         if not Path(directory).is_dir():
             raise ValueError('Expected a working directory')

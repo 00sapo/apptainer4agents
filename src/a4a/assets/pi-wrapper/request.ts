@@ -79,7 +79,7 @@ export default function (pi: any) {
       command: Type.String({ pattern: "^[A-Za-z0-9_][A-Za-z0-9_.+-]*$" }),
       args: Type.Array(Type.String()), reason: Type.String({ minLength: 1 }),
       directory: Type.Optional(Type.String()),
-      timeout_seconds: Type.Optional(Type.Number({ minimum: 1, maximum: 3600 })),
+      timeout_seconds: Type.Number({ minimum: 1, description: "Required timeout in seconds; no upper limit." }),
       risk_scores: Type.Object({
         once: Type.Number({ minimum: 0, maximum: 10 }),
         exact: Type.Number({ minimum: 0, maximum: 10 }),
