@@ -71,7 +71,7 @@ a4a run -- --model MODEL
 a4a --gpu nvidia run           # If GPU was not enabled during build
 a4a update                     # Install the latest pi inside the existing container
 a4a shell                      # Start the shell inside the container (no bubblewrap, yes apptainer)
-a4a shell -c (which pi)        # Start pi with apptainer and no bubblewrap
+a4a shell -c $(which pi)       # Start pi with apptainer and no bubblewrap
 ```
 
 ### Installation
