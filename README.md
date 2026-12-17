@@ -176,7 +176,8 @@ directories.
 restarts. The home is mounted at both its original path and `/home/agent`.
 The working directory keeps its host path; `/workspace` is an additional alias.
 The sandbox `/tmp` is the run's private scratch directory under the state
-directory, not the host `/tmp`: files written there survive an approval restart.
+directory, not the host `/tmp`: files written there survive an approval restart,
+and the supervisor removes a dead run's scratch when it starts a new run.
 `request.ts` publishes its restart request when the turn is saved and
 re-activates its three tools on every session start, so a resumed transcript
 cannot leave `a4a run -- --continue` without them.
