@@ -50,17 +50,17 @@ class HostEscape(unittest.TestCase):
             store = Path(d) / 'project/host-grants.json'
             with patch.object(host.shutil, 'which', return_value=str(executable)):
                 broker = host.Broker(self.key, store=store)
-                prepared = broker.prepare({'command': 'helper', 'args': ['one'], 'directory': d})
+                prepared = broker.prepare({'command': 'helper', 'args': ['one'], 'directory': d, 'timeout_seconds': 60})
                 with patch.object(host.subprocess, 'run', return_value=host.subprocess.CompletedProcess([], 0, b'', b'')):
                     broker.handle({'action': 'run', 'key': self.key, 'token': prepared['token'], 'approval': 'exact'})
-                    prepared = broker.prepare({'command': 'helper', 'args': ['two'], 'directory': d})
+                    prepared = broker.prepare({'command': 'helper', 'args': ['two'], 'directory': d, 'timeout_seconds': 60})
                     broker.handle({'action': 'run', 'key': self.key, 'token': prepared['token'], 'approval': 'all'})
                 saved_exact, saved_broad = broker.exact.copy(), broker.broad.copy()
                 loaded = host.Broker(self.key, store=store)
                 self.assertEqual(loaded.exact, saved_exact)
                 self.assertEqual(loaded.broad, saved_broad)
-                self.assertTrue(loaded.prepare({'command': 'helper', 'args': ['one'], 'directory': d})['approved'])
-                self.assertTrue(loaded.prepare({'command': 'helper', 'args': ['different'], 'directory': d})['approved'])
+                self.assertTrue(loaded.prepare({'command': 'helper', 'args': ['one'], 'directory': d, 'timeout_seconds': 60})['approved'])
+                self.assertTrue(loaded.prepare({'command': 'helper', 'args': ['different'], 'directory': d, 'timeout_seconds': 60})['approved'])
                 changed_identity = ('changed',) + host.Broker.identity(str(executable))[1:]
                 store.write_text(json.dumps({'exact': [{'identity': list(changed_identity), 'args': ['one'],
                                                         'directory': d, 'timeout_seconds': 60}],
@@ -126,14 +126,38 @@ class HostEscape(unittest.TestCase):
 
     def test_symlink_location_and_argv_zero_are_preserved(self):
         import venv
+        with tempfile.TemporaryDirectory() as d:
+            env = Path(d).resolve() / '.venv'
+            venv.EnvBuilder(with_pip=False, symlinks=True).create(env)
+            executable = env / 'bin/python'
+            args = ['-c', 'import sys; print(sys.prefix)']
+            prepared = self.prepare(command='.venv/bin/python', directory=d, args=args)
+            self.assertEqual(prepared['invocation']['executable'], str(executable))
+            self.assertEqual(self.run_prepared(prepared, 'exact')['stdout'].strip(), str(env))
+            self.assertTrue(self.prepare(command=str(executable), directory=d, args=args)['approved'])
+
+    def test_relative_paths_and_bare_name_path_precedence(self):
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as d:
-            venv.EnvBuilder(with_pip=False, symlinks=True).create(d)
-            executable = Path(d) / 'bin/python'
-            with patch.object(host.shutil, 'which', return_value=str(executable)):
-                prepared = self.prepare(args=['-c', 'import sys; print(sys.prefix)'])
-                self.assertEqual(prepared['invocation']['executable'], str(executable))
-                self.assertEqual(self.run_prepared(prepared, 'once')['stdout'].strip(), d)
+            root = Path(d).resolve()
+            project = root / 'project'
+            tools = root / 'tool dir'
+            project.mkdir()
+            tools.mkdir()
+            for path, output in ((project / 'helper', 'local'), (tools / 'helper', 'PATH')):
+                path.write_text(f'#!/bin/sh\nprintf %s {output}\n')
+                path.chmod(0o755)
+            for search, command, expected in (
+                ([str(tools)], 'helper', 'PATH'),
+                ([str(root)], 'helper', 'local'),
+                ([str(tools)], './helper', 'local'),
+                ([str(root)], '../tool dir/helper', 'PATH'),
+            ):
+                with self.subTest(command=command, search=search):
+                    with patch.object(host.os, 'get_exec_path', return_value=search):
+                        prepared = self.prepare(command=command, directory=str(project), args=[])
+                    self.assertFalse(prepared['approved'])
+                    self.assertEqual(self.run_prepared(prepared, 'once')['stdout'], expected)
 
     def test_prepare_returns_only_token_invocation_and_approval(self):
         prepared = self.prepare(command='printf', args=['ls'])
@@ -144,10 +168,13 @@ class HostEscape(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.broker.handle({'action': 'status', 'key': key})
 
-    def test_bare_name_only(self):
-        for name in ['/bin/sh', '../sh', 'sh -c', 'echo;id']:
-            with self.assertRaises(ValueError):
-                self.prepare(command=name)
+    def test_invalid_commands_fail_before_approval(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / 'not-executable').touch()
+            for name in ('', '\0', './missing', './not-executable', './', 'sh -c', 'echo;id'):
+                with self.subTest(name=name), self.assertRaises(ValueError):
+                    self.prepare(command=name, directory=d)
+            self.assertFalse(self.broker.pending)
 
     def test_timeout_is_required_without_upper_bound(self):
         self.assertRaises(ValueError, self.request, action='prepare', timeout_seconds=None)
@@ -185,7 +212,8 @@ class HostEscape(unittest.TestCase):
                 with socket.socket(socket.AF_UNIX) as peer:
                     peer.connect(d + '/broker.sock')
                     peer.sendall(json.dumps({'action': 'prepare', 'key': self.key,
-                                             'command': 'printf', 'args': []}).encode() + b'\n')
+                                             'command': 'printf', 'args': [],
+                                             'timeout_seconds': 60}).encode() + b'\n')
                     result = json.loads(peer.makefile('rb').readline())
                     self.assertFalse(result['approved'])
                     self.assertTrue(Path(result['invocation']['executable']).is_absolute())

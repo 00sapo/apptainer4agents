@@ -73,16 +73,16 @@ export default function (pi: any) {
   pi.registerTool({
     name: "forward_host",
     label: "Run host command",
-    description: "Run a host executable with separate arguments. Approval defaults to once; the user may explicitly grant exact-invocation or all-arguments reuse for this project. No implicit shell. Returns stdout, stderr and exit code. Pi stays running.",
+    description: "Run a host executable with separate arguments. command may be an absolute path or any path relative to the host working directory. Names without a slash search the host PATH first; use ./name to force a local executable. Approval defaults to once; the user may explicitly grant exact-invocation or all-arguments reuse for this project. No implicit shell. Returns stdout, stderr and exit code. Pi stays running.",
     parameters: Type.Object({
-      command: Type.String({ pattern: "^[A-Za-z0-9_][A-Za-z0-9_.+-]*$" }),
+      command: Type.String({ minLength: 1 }),
       args: Type.Array(Type.String()), reason: Type.String({ minLength: 1 }),
       directory: Type.Optional(Type.String()),
       timeout_seconds: Type.Number({ minimum: 1, description: "Required timeout in seconds; no upper limit." }),
     }),
     async execute(_id: string, params: any, _signal: any, _update: unknown, ctx: any) {
       try {
-        if (!/^[A-Za-z0-9_][A-Za-z0-9_.+-]*$/.test(params.command) || !params.reason?.trim()) throw new Error("A bare executable name and non-empty reason are required.");
+        if (typeof params.command !== "string" || !params.command || params.command.includes("\0") || !params.reason?.trim()) throw new Error("A non-empty executable name or path without NUL bytes and a non-empty reason are required.");
         const prepared = await hostRequest({ ...params, action: "prepare", directory: params.directory ?? ctx.cwd });
         let approval;
         if (!prepared.approved) {

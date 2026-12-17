@@ -119,10 +119,14 @@ Pi knows about three permission tools:
 - `revoke_write_access`: removes the directory's grant and overlapping grants,
   then restarts pi. Previous writes are not undone.
 - `forward_host`: run a CLI directly on the host without restarting Pi. Approval
-  defaults to **Allow once**. The UI shows the host-resolved executable, exact
-  argument array, canonical working directory and timeout before you choose.
-  You may instead allow that exact invocation for the rest of the run, or any
-  arguments for that executable; the broad choice needs a second confirmation.
+  defaults to **Allow once**. `command` accepts absolute paths and any path
+  relative to the host working directory, including `../tools/helper` and
+  `.venv/bin/python`. A name without a slash searches the host `PATH` first,
+  then the working directory. Use `./name` to skip `PATH`. The UI shows the
+  host-resolved executable, exact argument array, canonical working directory
+  and timeout before you choose.
+  You may instead allow that exact invocation or any arguments for that
+  executable for this project. The broad choice needs a second confirmation.
 
 Host commands run outside the sandbox and privacy masks, with your credentials
 and write access. Output enters model context.

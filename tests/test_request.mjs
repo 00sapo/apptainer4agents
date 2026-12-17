@@ -45,7 +45,9 @@ function setup({ notice, answer = true, scope = 'once', listen = true } = {}) {
         state.requests.push(data);
         let result;
         if (data.action === 'prepare') {
-          const invocation = { executable: '/usr/bin/' + data.command, args: data.args,
+          const executable = data.command.startsWith('/') ? data.command
+            : data.command.includes('/') ? data.directory + '/' + data.command : '/usr/bin/' + data.command;
+          const invocation = { executable, args: data.args,
             directory: data.directory, timeout_seconds: data.timeout_seconds ?? 60 };
           const token = String(state.requests.length);
           pending.set(token, invocation);
@@ -122,6 +124,7 @@ assert.match(prompt.systemPrompt, /Never use forward_host to weaken the a4a bubb
 assert.match(prompt.systemPrompt, /This limit doesn't apply to third-party software that requires "--no-sandbox" options or similar/);
 assert.match(prompt.systemPrompt, /use scripts to merge and accumulate multiple invocations/);
 assert.match(prompt.systemPrompt, /Use forward_host when credentials or host-only commands are needed/);
+assert.match(normal.tools.forward_host.description, /any path relative to the host working directory/);
 assert.match(normal.tools.forward_host.description, /the user may explicitly grant exact-invocation or all-arguments reuse for this project/);
 assert.equal(normal.files.has('/run/a4a-pi/startup-key.json'), false);
 
@@ -209,8 +212,25 @@ assert.equal(restarted.sent[0].message.display, false);
 assert.equal(restarted.sent[0].options.triggerTurn, true);
 assert.equal(restarted.sent[0].options.deliverAs, 'followUp');
 
+// Executable paths pass schema validation and reach the normal approval flow.
+const params = { command: 'pinco', args: ['status'], reason: 'Use host credentials', timeout_seconds: 60 };
+const commandSchema = normal.tools.forward_host.parameters.command;
+for (const command of ['.venv/bin/python', '../tool dir/helper', './helper', '/usr/local/bin/python']) {
+  assert.ok(!commandSchema.pattern || new RegExp(commandSchema.pattern).test(command));
+  const pathRequest = setup();
+  const pathResult = await pathRequest.tools.forward_host.execute('id', { ...params, command }, null, null, pathRequest.ctx);
+  assert.equal(pathResult.isError, false);
+  assert.equal(pathRequest.requests[0].command, command);
+  const expectedExecutable = command.startsWith('/') ? command : '/project/' + command;
+  assert.ok(pathRequest.selections[0].title.includes(JSON.stringify(expectedExecutable)));
+}
+for (const command of ['', '\0']) {
+  const invalid = setup();
+  const invalidResult = await invalid.tools.forward_host.execute('id', { ...params, command }, null, null, invalid.ctx);
+  assert.equal(invalidResult.isError, true);
+  assert.equal(invalid.requests.length, 0, 'invalid command fails before approval');
+}
 // Once is the default; exact and broad reuse require explicit selection.
-const params = { command: 'pinco', args: ['status'], reason: 'Use host credentials' };
 let result;
 for (const scope of ['once', 'exact', 'all']) {
   const escape = setup({ scope });

@@ -4,7 +4,6 @@ import json
 import math
 import os
 from pathlib import Path
-import re
 import secrets
 import shutil
 import signal
@@ -60,8 +59,8 @@ class Broker:
 
     def prepare(self, data):
         name = data.get('command', '')
-        if not isinstance(name, str) or not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.+-]*', name):
-            raise ValueError('Expected a bare executable name')
+        if not isinstance(name, str) or not name or '\0' in name:
+            raise ValueError('Expected a non-empty executable name or path without NUL bytes')
         args = data.get('args', [])
         timeout = data.get('timeout_seconds')
         if not isinstance(args, list) or not all(isinstance(a, str) and '\0' not in a for a in args):
@@ -71,14 +70,16 @@ class Broker:
         directory = str(Path(data.get('directory') or Path.cwd()).resolve(strict=True))
         if not Path(directory).is_dir():
             raise ValueError('Expected a working directory')
-        # Resolve against the host PATH, including relative PATH entries at the target cwd.
-        search = os.pathsep.join(str((Path(directory) / p).resolve())
-                                 for p in os.get_exec_path())
-        found = shutil.which(name, path=search)
-        if not found:
-            raise ValueError('Host executable not found')
-        # Preserve argv[0] and symlink location (venvs and multicall tools use them).
-        executable = str(Path(found).absolute())
+        executable = None
+        if '/' not in name:
+            # Resolve bare names against host PATH, including relative entries at target cwd.
+            search = os.pathsep.join(str((Path(directory) / p).resolve())
+                                     for p in os.get_exec_path())
+            executable = shutil.which(name, path=search)
+        # Keep symlinks and parent components intact when anchoring at the working directory.
+        executable = executable or shutil.which(os.path.join(directory, name))
+        if not executable or not os.path.isfile(executable):
+            raise ValueError('Host executable not found or is not executable')
         identity = self.identity(executable)
         invocation = dict(executable=executable, args=args, directory=directory, timeout_seconds=timeout)
         exact = (identity, tuple(args), directory, timeout)
