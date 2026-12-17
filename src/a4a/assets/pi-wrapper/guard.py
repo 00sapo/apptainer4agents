@@ -91,6 +91,20 @@ def seed_agent(source, target):
             dest.chmod(0o600)
 
 
+def prune_dead_runs(runs):
+    """Delete scratch of dead supervisors so old /tmp paths do not survive."""
+    for item in list(runs.iterdir()):
+        lock_path = item / 'supervisor.lock'
+        if not item.is_dir() or not lock_path.is_file():
+            continue
+        try:
+            with open(lock_path) as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            continue
+        shutil.rmtree(item, ignore_errors=True)
+
+
 def session_control(project):
     """Keep live requests and sockets private to one supervisor, across exec."""
     runs = project / 'runs'
@@ -100,6 +114,7 @@ def session_control(project):
         control = runs / run_id
         if control.is_dir():
             return control
+    prune_dead_runs(runs)
     return Path(tempfile.mkdtemp(prefix='run-', dir=runs))
 
 

@@ -83,6 +83,27 @@ class GuardTests(unittest.TestCase):
                  patch.dict(self.g.os.environ, {'A4A_RUN_ID': first.name}):
                 self.assertEqual(self.g.session_control(project), first)
 
+    def test_dead_run_scratch_removed_on_new_run(self):
+        from unittest.mock import patch
+        import fcntl
+        with tempfile.TemporaryDirectory() as d:
+            project = Path(d)
+            runs = project / 'runs'
+            dead = runs / 'run-dead'
+            live = runs / 'run-live'
+            for item in (dead, live):
+                (item / 'tmp').mkdir(parents=True)
+                (item / 'tmp/old.txt').write_text('stale')
+                (item / 'supervisor.lock').write_text('')
+            with open(live / 'supervisor.lock', 'w') as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                with patch.object(self.g.sys, 'orig_argv', ['python3', '/usr/local/bin/pi']), \
+                     patch.dict(self.g.os.environ, {'A4A_RUN_ID': ''}):
+                    control = self.g.session_control(project)
+            self.assertFalse(dead.exists())
+            self.assertTrue((live / 'tmp/old.txt').exists())
+            self.assertTrue(control.is_dir())
+
     def test_identity_without_forwarding(self):
         args = self.g.credential_args(Path('/user'))
         self.assertNotIn('--bind', args)
