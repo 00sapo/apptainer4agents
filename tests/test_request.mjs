@@ -210,8 +210,7 @@ assert.equal(restarted.sent[0].options.triggerTurn, true);
 assert.equal(restarted.sent[0].options.deliverAs, 'followUp');
 
 // Once is the default; exact and broad reuse require explicit selection.
-const params = { command: 'pinco', args: ['status'], reason: 'Use host credentials',
-  risk_scores: { once: 1.5, exact: 4, all: 9, deny: 0.5 } };
+const params = { command: 'pinco', args: ['status'], reason: 'Use host credentials' };
 let result;
 for (const scope of ['once', 'exact', 'all']) {
   const escape = setup({ scope });
@@ -233,15 +232,12 @@ for (const scope of ['once', 'exact', 'all']) {
   assert.equal((first.title.match(/\x1b\[1m/g) || []).length, 2, 'only command and reason are bold');
   assert.match(first.title, /Grants persist|reusable grants persist/i);
   assert.match(first.title, /Exact args do not freeze scripts or config/);
-  assert.doesNotMatch(first.title, /risk|score|once 1\.5|exact 4|all 9|deny 0\.5/i);
   assert.doesNotMatch(first.title, /\n\n|\r\n\r\n/);
-  assert.equal(escape.requests[0].risk_scores, undefined);
   assert.equal(escape.confirmations, scope === 'all' ? 1 : 0);
   if (scope === 'all') {
     assert.equal(escape.confirmationTexts[0].title, 'Allow all args?');
     assert.match(escape.confirmationTexts[0].text, /^For this project, future poisoned requests may run \x1b\[1m"\/usr\/bin\/pinco"\x1b\[22m with any args, dir and timeout without asking; allows host execution, file changes and credential theft\. Allow\?$/);
     assert.equal((escape.confirmationTexts[0].text.match(/\x1b\[1m/g) || []).length, 1, 'only command is bold');
-    assert.doesNotMatch(escape.confirmationTexts[0].text, /risk/i);
     assert.doesNotMatch(escape.confirmationTexts[0].text, /grant persists/i);
   }
   assert.equal(escape.request(), null);
@@ -251,23 +247,6 @@ for (const scope of ['once', 'exact', 'all']) {
   assert.equal(escape.blockedCount(), 0, 'each blocked span is closed');
   assert.deepEqual(Array.from(new Set(active.map(event => event.label))),
     scope === 'all' ? ['Host command approval', 'Broad host approval'] : ['Host command approval']);
-}
-// Scores are caller estimates, never fixed defaults. Invalid estimates fail closed.
-const changedScores = setup();
-await changedScores.tools.forward_host.execute('id', { ...params,
-  risk_scores: { once: 3, exact: 5, all: 7, deny: 1 } }, null, null, changedScores.ctx);
-assert.match(changedScores.selections[0].title, /Allow host command\?/);
-assert.doesNotMatch(changedScores.selections[0].title, /risk|score|once 3|exact 5|all 7|deny 1/i);
-for (const risk_scores of [undefined, null, {}, { ...params.risk_scores, once: -1 },
-  { ...params.risk_scores, exact: 11 }, { ...params.risk_scores, all: NaN },
-  { ...params.risk_scores, deny: Infinity }, { ...params.risk_scores, once: '2' }]) {
-  const invalid = setup();
-  const result = await invalid.tools.forward_host.execute('id', { ...params, risk_scores }, null, null, invalid.ctx);
-  assert.equal(result.isError, true);
-  assert.match(result.content[0].text, /LLM-estimated risk_scores/);
-  assert.equal(invalid.requests.length, 0);
-  assert.equal(invalid.selections.length, 0);
-  assert.deepEqual(invalid.blocked, [], 'no dialog, no blocked span');
 }
 const broadDenied = setup({ scope: 'all' });
 broadDenied.ctx.ui.confirm = async () => false;

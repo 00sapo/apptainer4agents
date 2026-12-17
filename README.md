@@ -125,9 +125,7 @@ Pi knows about three permission tools:
   arguments for that executable; the broad choice needs a second confirmation.
 
 Host commands run outside the sandbox and privacy masks, with your credentials
-and write access. Output enters model context. The calling LLM supplies
-advisory risk estimates (0–10) for all four choices; missing or invalid scores
-stop the request. Scores never grant permission or replace your approval.
+and write access. Output enters model context.
 
 | Option | Effect |
 | --- | --- |
