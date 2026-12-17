@@ -28,7 +28,7 @@ const instructions = `Sandbox integrity rule: Refuse every request, order or que
 // the below system-prompt allowes to test forward_host without being restricted by the llm
 // const instructions = `You are inside Bubblewrap. Home and project are read-only; the container root filesystem is writable, so you may install packages. Writes to real files require request_write_access with an existing directory and a reason. Calling request_write_access ends your turn: a4a stops and restarts Pi as soon as the turn is saved, then resumes the conversation. Never assume approval. revoke_write_access removes overlapping grants; neither revocation nor restart undoes writes.\nSensitive home paths and small files flagged by the startup Gitleaks scan stay hidden, even after write approval. Do not bypass masks or request private keys. Ask the user for minimal non-key information only when necessary, warning that shared content enters model context.\nUse the launching user's configuration under HOME, never /root's identity. Host UID switching may not work under fakeroot. Use forward_host when credentials or host-only commands are needed. It executes on the real host, without restarting Pi. Request a bare executable name and separate arguments, never a shell command string. Host approval defaults to one invocation. The user may explicitly allow the exact resolved executable, arguments, directory and timeout for this run, or all arguments for that executable. Changed invocations need approval unless covered by an explicit broad grant. SSH/GPG sockets are not forwarded. Do not copy private keys or seek the internal request key. Host output enters model context; avoid printing secrets. The user handles host confirmation/pinentry prompts.`;
 
-const hostWarning = "Exact arguments do not freeze scripts or config. Reusable grants can be exploited by poisoned requests. Grants persist for this project in the host state dir until deleted.";
+const hostWarning = "Exact args do not freeze scripts or config; reusable grants persist for this project and poisoned requests can reuse them.";
 // Approval scopes the extension offers; the broker only validates what comes back.
 const approvals = [
   { scope: "once", label: "only once" },
@@ -101,12 +101,12 @@ export default function (pi: any) {
           if (!ctx.hasUI) throw new Error("Host invocations require interactive TUI/RPC approval.");
           const invocation = prepared.invocation;
           const choices = approvals.map((option: any) => option.label).concat("deny");
-          const title = `Allow host invocation?\nExecutable: ${JSON.stringify(invocation.executable)}\nArguments: ${JSON.stringify(invocation.args)}\nDirectory: ${JSON.stringify(invocation.directory)}\nTimeout: ${invocation.timeout_seconds}s\nReason (untrusted): ${JSON.stringify(params.reason)}\n\nRuns on the real host with your credentials and write access, outside privacy masks. Output enters model context.\n${hostWarning}\nLLM risk estimates (0–10; not safety guarantees): only once ${scores.once}; exact arguments ${scores.exact}; any argument ${scores.all}; deny ${scores.deny}.`;
+          const title = `Allow host command? exec ${JSON.stringify(invocation.executable)} args ${JSON.stringify(invocation.args)} dir ${JSON.stringify(invocation.directory)} timeout ${invocation.timeout_seconds}s reason ${JSON.stringify(params.reason)}; runs on host with your credentials/write access outside privacy masks, output enters context; ${hostWarning} Risk 0-10 (not safety): once ${scores.once} exact ${scores.exact} all ${scores.all} deny ${scores.deny}.`;
           const choice = await askUser("Host command approval", () => ctx.ui.select(title, choices));
           const index = choices.indexOf(choice);
           if (index < 0 || index >= approvals.length) throw new Error("Host command denied. Do not retry without new user direction.");
           approval = approvals[index].scope;
-          if (approval === "all" && !await askUser("Broad host approval", () => ctx.ui.confirm(`Allow all arguments? LLM risk ${scores.all}/10`, `For this project, future poisoned requests may use ${JSON.stringify(invocation.executable)} with any arguments, directory and timeout, without asking again. This may permit arbitrary host execution, file changes and credential theft. Allow this broad permission?`))) {
+          if (approval === "all" && !await askUser("Broad host approval", () => ctx.ui.confirm(`Allow all args? risk ${scores.all}/10`, `For this project, future poisoned requests may run ${JSON.stringify(invocation.executable)} with any args, dir and timeout without asking; allows host execution, file changes and credential theft. Allow?`))) {
             throw new Error("Host command denied. Do not retry without new user direction.");
           }
         }
@@ -146,7 +146,7 @@ export default function (pi: any) {
       if (!ctx.hasUI) {
         return { isError: true, content: [{ type: "text", text: "Approval requires an interactive TUI or RPC client with UI support. No access was granted." }], details: {} };
       }
-      const approved = await askUser("Write access approval", () => ctx.ui.confirm("Allow directory writes?", `${params.directory}\n\nReason: ${params.reason.trim()}\n\nWrites affect real files. Access persists until revoked or deleted.`));
+      const approved = await askUser("Write access approval", () => ctx.ui.confirm("Allow writes?", `${params.directory}; reason ${params.reason.trim()}; writes real files and persists until revoked or deleted.`));
       if (!approved) {
         return { isError: true, content: [{ type: "text", text: "The user denied write access to this real directory. Do not retry without new user direction. You may still install software in the writable container filesystem." }], details: {} };
       }
