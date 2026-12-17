@@ -15,13 +15,12 @@ fi
 die() { printf 'a4a: %s\n' "$*" >&2; exit 1; }
 usage() {
     cat <<'HELP'
-Usage: a4a [options] [build|run|shell|update] [-- program arguments]
+Usage: a4a [options] [build|run|shell] [-- program arguments]
 
 Commands:
   build              Download dependencies and create the environment
   run                Start sandboxed pi (default command)
   shell              Open Bash
-  update             Install the latest pi inside the environment
 
 Options (before the command):
   --no-scan          Skip secret scanning for this launch; keep the blocklist
@@ -39,7 +38,6 @@ Options (before the command):
 Examples:
   a4a build
   a4a run
-  a4a update             # Keeps the container and its other packages
   a4a --no-root shell
   a4a --gpu nvidia run    # If not enabled during build; overrides one launch
   a4a shell -- -c 'pi --version'
@@ -70,7 +68,7 @@ ACTION=${1:-run}; (($# == 0)) || shift
 [[ ${1:-} != -- ]] || shift
 case $GPU in none|nvidia|amd) ;; *) die 'invalid GPU mode';; esac
 case $GUI in auto|none|x11|wayland|both) ;; *) die 'invalid display mode';; esac
-case $ACTION in build|run|shell|update) ;; *) die "unknown command: $ACTION";; esac
+case $ACTION in build|run|shell) ;; *) die "unknown command: $ACTION";; esac
 [[ $ROOT == yes || $ROOT == no ]] || die 'ROOT must be yes or no'
 [[ $WRITABLE == yes || $WRITABLE == no ]] || die 'WRITABLE must be yes or no'
 [[ $EUID != 0 ]] || die 'run as a regular user, without sudo'
@@ -92,16 +90,6 @@ if [[ $ACTION == build ]]; then
     exec apptainer build --fakeroot --sandbox "$IMAGE" container.def
 fi
 [[ -d $IMAGE ]] || die 'run a4a build first'
-if [[ $ACTION == update ]]; then
-    (($# == 0)) || die 'a4a update takes no arguments'
-    # The update always writes the rootfs as fake root; do not override silently.
-    [[ $WRITABLE == yes ]] || die 'a4a update needs the writable container; do not use --read-only or writable = false'
-    [[ $ROOT == yes ]] || die 'a4a update needs fakeroot; do not use --no-root or root = false'
-    # Package data may not retain executable permissions: pipe the script in.
-    # --writable --fakeroot edits the existing rootfs; nothing else is mounted.
-    exec apptainer exec --fakeroot --writable --cleanenv --no-home "$IMAGE" \
-        /bin/bash -s < "$BASE/update-pi.sh"
-fi
 if [[ -f $STATE/build-defaults ]]; then
     # Older runs saved "pi" and the GPU on two lines; the last non-empty line wins.
     BUILD_GPU=
@@ -131,6 +119,34 @@ PROJECT=$(cd -- "$PROJECT" && pwd -P)
 [[ $PROJECT != / ]] || die 'do not share the host root as a project'
 [[ $PROJECT != "$STATE" && $PROJECT != "$STATE/"* ]] || die 'project must be outside the state directory'
 args+=(--bind "$PROJECT:/workspace" --pwd "$PROJECT")
+if [[ $ACTION == run || $ACTION == shell ]]; then
+    # Re-use the host's pi. Node comes from the image; the package tree (if any)
+    # must be readable at the same path inside the container.
+    pi_bin=$(command -v pi 2>/dev/null || true)
+    if [[ -z $pi_bin ]]; then
+        [[ $ACTION == shell ]] || die 'pi not found in PATH; install pi on the host'
+    else
+        PI_REAL=$(readlink -f -- "$pi_bin") || die "cannot resolve pi: $pi_bin"
+        [[ -f $PI_REAL && -x $PI_REAL ]] || die "pi is not executable: $pi_bin"
+        PI_MOUNT=$PI_REAL
+        probe=$(dirname -- "$PI_REAL")
+        while [[ $probe != / ]]; do
+            if [[ -f $probe/package.json ]]; then PI_MOUNT=$probe; break; fi
+            probe=$(dirname -- "$probe")
+        done
+        if [[ $PI_MOUNT != "$HOST_HOME" && $PI_MOUNT != "$HOST_HOME/"* && \
+              $PI_MOUNT != "$PROJECT" && $PI_MOUNT != "$PROJECT/"* ]]; then
+            if [[ -d $PI_MOUNT ]]; then
+                mkdir -p -- "$IMAGE$PI_MOUNT"
+            else
+                mkdir -p -- "$(dirname -- "$IMAGE$PI_MOUNT")"
+                touch -- "$IMAGE$PI_MOUNT"
+            fi
+            args+=(--bind "$PI_MOUNT:$PI_MOUNT:ro")
+        fi
+        args+=(--env "A4A_PI_REAL=$PI_REAL")
+    fi
+fi
 # Same-path state is readable by host Ovis.
 mkdir -p "$STATE/pi" "$IMAGE$STATE/pi"
 args+=(--bind "$STATE/pi:$STATE/pi" --env "A4A_PI_STATE=$STATE/pi" --env "A4A_STATE=$STATE" --env "A4A_HOST_HOME=$HOST_HOME")

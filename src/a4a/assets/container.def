@@ -10,8 +10,6 @@ From: node:24-trixie
     ln -s /usr/bin/fdfind /usr/local/bin/fd
     fd --version
     rm -rf /var/lib/apt/lists/*
-    npm install -g @earendil-works/pi-coding-agent
-    mv /usr/local/bin/pi /usr/local/bin/pi-real
     ln -s /opt/a4a/pi-wrapper/guard.py /usr/local/bin/pi
     chmod +x /opt/a4a/pi-wrapper/guard.py
     command -v pi

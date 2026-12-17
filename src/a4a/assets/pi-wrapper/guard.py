@@ -326,6 +326,9 @@ def run_child(args, request, permission_key, resize_info=None):
 def main(state=None):
     if not shutil.which('bwrap'):
         sys.exit('pi: Bubblewrap is required; refusing unrestricted launch')
+    real = os.environ.get('A4A_PI_REAL')
+    if not real or not os.path.isabs(real):
+        sys.exit('pi: host pi path is not configured; run through a4a')
     options = sys.argv[1:]
     if any(arg.split('=')[0] in ('--agent-dir', '--session-dir') for arg in options):
         sys.exit('pi: agent and session directories are managed by a4a')
@@ -388,7 +391,7 @@ def main(state=None):
             startup = control / 'startup-key.json'
             startup.write_text(json.dumps({'permission': permission_key, 'host': host_key}))
             startup.chmod(0o600)
-            status, data = run_child(command('/usr/local/bin/pi-real', options, control, grants,
+            status, data = run_child(command(real, options, control, grants,
                                              blocked, editor_key),
                                      control / 'request.json', permission_key)
             startup.unlink(missing_ok=True)

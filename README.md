@@ -26,7 +26,7 @@ is proof of concepts that can be easily forked and be adapted to your tool stack
 ## Features
 
 - Compatibility and integration guaranteed for [Herdr](https://github.com/herdrdev/herdr) and [Ovis](https://github.com/devswha/ovis).
-- `run` starts pi; `shell` opens an unrestricted container Bash; `update` installs the latest pi.
+- `run` starts pi; `shell` opens an unrestricted container Bash.
 - Pi can install software in the writable container root; your real files stay read-only until approved.
 - Approval and revocation restart only pi, preserving its conversation.
 - Persistent container system, optional GPU, fakeroot by default.
@@ -69,7 +69,6 @@ a4a run
 a4a run -- -c                  # Continue the last conversation
 a4a run -- --model MODEL
 a4a --gpu nvidia run           # If GPU was not enabled during build
-a4a update                     # Install the latest pi inside the existing container
 a4a shell                      # Start the shell inside the container (no bubblewrap, yes apptainer)
 a4a shell -c $(which pi)       # Start pi with apptainer and no bubblewrap
 ```
@@ -91,6 +90,8 @@ Then install `apptainer4agents` from PyPI:
 pipx install apptainer4agents
 ```
 
+`a4a` re-uses the host's `pi` executable from your `PATH`.
+
 Install herdr and Ovis **on the host**, using their own installation guides.
 Keep their pi integrations in your usual `~/.pi/agent` configuration; the wrapper
 reuses installed extensions read-only. It does not install or configure Ovis.
@@ -99,7 +100,7 @@ The first
 `a4a` run creates `~/.config/apptainer4agents/config.toml` (or under
 `XDG_CONFIG_HOME`) without replacing existing settings. Edit that file for GPU,
 display and storage defaults, then run `a4a build`. It holds plain values, never
-commands. The build downloads local Apptainer if missing and installs pi, Bubblewrap, and all the
+commands. The build downloads local Apptainer if missing and installs Bubblewrap and all the
 needed dependencies.
 
 If you want to use an editable root and fakeroot fails, ensure your account has at least 65,536 subordinate IDs in

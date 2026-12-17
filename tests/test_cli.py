@@ -26,6 +26,15 @@ class CLIArgs(unittest.TestCase):
         self.project = self.base / 'project con spazi'
         self.project.mkdir()
         self.make_state(self.state)
+        self.fake_pi = self.base / 'fake-pi'
+        (self.fake_pi / 'dist').mkdir(parents=True)
+        (self.fake_pi / 'package.json').write_text('{}')
+        self.pi_entry = self.fake_pi / 'dist/cli.js'
+        self.pi_entry.write_text('#!/bin/sh\n')
+        self.pi_entry.chmod(0o755)
+        self.pi_bin = self.base / 'bin'
+        self.pi_bin.mkdir()
+        (self.pi_bin / 'pi').symlink_to(self.pi_entry)
 
     def make_state(self, state):
         """Fake runtime plus sandbox, so no download or build happens."""
@@ -49,6 +58,7 @@ class CLIArgs(unittest.TestCase):
             else:
                 overrides[name] = value
         lead = ['--state', str(self.state)] if state else []
+        overrides['PATH'] = os.pathsep.join([str(self.pi_bin), overrides.get('PATH', '')])
         return subprocess.run([sys.executable, '-c', CONSOLE, *lead, '--project',
                                str(self.project), '--gui', 'none', *args],
                               capture_output=True, text=True, env=overrides)
@@ -130,6 +140,12 @@ class CLIArgs(unittest.TestCase):
         args = self.argv('shell', env={'EDITOR': '/opt/my editor/vi', 'VISUAL': None})
         self.assertIn('EDITOR=/opt/my editor/vi', args)
         self.assertFalse([arg for arg in args if 'host_editor.py' in arg])
+
+    def test_run_reuses_host_pi(self):
+        args = self.argv('run')
+        self.assertIn(f'A4A_PI_REAL={self.pi_entry}', args)
+        self.assertIn(f'{self.fake_pi}:{self.fake_pi}:ro', args)
+        self.assertTrue((self.state / 'rootfs' / str(self.fake_pi).lstrip('/')).is_dir())
 
     def test_no_scan_overrides_config_for_one_launch(self):
         settings = 'secret_scan = true\ndenied_home_paths = ["private"]\n'

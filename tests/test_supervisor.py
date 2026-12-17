@@ -198,7 +198,8 @@ class SupervisorTests(unittest.TestCase):
 
     def run_main(self, state, directory, child, env=None):
         """Run main() with a stubbed child runner and no host state."""
-        environment = {'HERDR_SOCKET_PATH': '', 'A4A_SECRET_SCAN': 'no', **(env or {})}
+        environment = {'HERDR_SOCKET_PATH': '', 'A4A_SECRET_SCAN': 'no',
+                       'A4A_PI_REAL': '/real/pi', **(env or {})}
         with patch.object(self.g.shutil, 'which', return_value='/bin/bwrap'), \
              patch.object(self.g, 'run_child', side_effect=child), \
              patch.object(self.g, 'advertise_supervisor'), \
@@ -321,6 +322,27 @@ class SupervisorTests(unittest.TestCase):
                 self.assertIn(['--tmpfs', str(home.resolve() / '.ssh')], pairs)
                 self.assertEqual(self.g.validate(str(project), [self.g.host_home()]),
                                  project.resolve())
+
+    def test_guard_launches_configured_host_pi(self):
+        with tempfile.TemporaryDirectory() as d:
+            state = Path(d) / 'state'
+            directory = Path(d) / 'project'
+            directory.mkdir()
+            calls = []
+            def child(args, request, permission_key):
+                calls.append(args)
+                return 0, None
+            self.assertEqual(self.run_main(state, directory, child,
+                                           env={'A4A_PI_REAL': '/host/bin/pi'}), 0)
+            self.assertIn(['--', '/host/bin/pi'],
+                          [calls[0][i:i+2] for i in range(len(calls[0])-1)])
+
+    def test_missing_host_pi_path_is_rejected(self):
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaises(SystemExit) as exit:
+                self.run_main(Path(d) / 'state', Path(d), lambda *_: (0, None),
+                              env={'A4A_PI_REAL': ''})
+            self.assertIn('host pi path', str(exit.exception))
 
     def test_write_grant_restart_and_unapproved_rejection(self):
         for published, allowed in [({'approved': True}, True),
