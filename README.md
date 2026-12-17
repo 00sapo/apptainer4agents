@@ -125,12 +125,9 @@ Pi knows about three permission tools:
   arguments for that executable; the broad choice needs a second confirmation.
 
 Host commands run outside the sandbox and privacy masks, with your credentials
-and write access. Output enters model context. The approval prompt shows risk
-estimates supplied by the calling LLM for all four choices (0–10). There are no
-fixed scores or fallback ratings. Missing or invalid scores stop the request.
-Estimates consider the command and permission reuse; they are not probabilities
-or safety guarantees, and the same LLM requesting execution can misjudge risk.
-Scores never grant permission or replace your approval.
+and write access. Output enters model context. The calling LLM supplies
+advisory risk estimates (0–10) for all four choices; missing or invalid scores
+stop the request. Scores never grant permission or replace your approval.
 
 | Option | Effect |
 | --- | --- |

@@ -142,7 +142,8 @@ assert.equal(normal.confirmations, 1);
 assert.deepEqual(normal.blocked, [{ active: true, label: 'Write access approval' }, { active: false }]);
 assert.match(ok.content[0].text, /Pi restarts now with the grant/);
 assert.match(ok.content[0].text, /writable from the next turn/);
-assert.match(normal.confirmationTexts[0].text, /writes real files and persists until revoked or deleted/);
+assert.match(normal.confirmationTexts[0].text, /reason \x1b\[1mRun tests\x1b\[22m/);
+assert.equal((normal.confirmationTexts[0].text.match(/\x1b\[1m/g) || []).length, 1);
 assert.doesNotMatch(ok.content[0].text, /persist/);
 assert.equal(normal.request(), null, 'must wait until the turn ends');
 await normal.handlers.turn_end({}, normal.ctx);
@@ -227,14 +228,20 @@ for (const scope of ['once', 'exact', 'all']) {
   assert.match(first.title, /poisoned/);
   assert.deepEqual(Array.from(first.choices), ['only once', 'exact arguments for this project',
     'this CLI with any argument for this project', 'deny']);
+  assert.match(first.title, /\x1b\[1m"\/usr\/bin\/pinco" \["status"\]\x1b\[22m/);
+  assert.match(first.title, /reason \x1b\[1m"Use host credentials"\x1b\[22m/);
+  assert.equal((first.title.match(/\x1b\[1m/g) || []).length, 2, 'only command and reason are bold');
   assert.match(first.title, /Grants persist|reusable grants persist/i);
   assert.match(first.title, /Exact args do not freeze scripts or config/);
-  assert.match(first.title, /Risk 0-10 \(not safety\): once 1.5 exact 4 all 9 deny 0.5/);
+  assert.doesNotMatch(first.title, /risk|score|once 1\.5|exact 4|all 9|deny 0\.5/i);
   assert.doesNotMatch(first.title, /\n\n|\r\n\r\n/);
   assert.equal(escape.requests[0].risk_scores, undefined);
   assert.equal(escape.confirmations, scope === 'all' ? 1 : 0);
   if (scope === 'all') {
-    assert.match(escape.confirmationTexts[0].text, /^For this project, future poisoned requests may run .* with any args, dir and timeout without asking; allows host execution, file changes and credential theft\. Allow\?$/);
+    assert.equal(escape.confirmationTexts[0].title, 'Allow all args?');
+    assert.match(escape.confirmationTexts[0].text, /^For this project, future poisoned requests may run \x1b\[1m"\/usr\/bin\/pinco"\x1b\[22m with any args, dir and timeout without asking; allows host execution, file changes and credential theft\. Allow\?$/);
+    assert.equal((escape.confirmationTexts[0].text.match(/\x1b\[1m/g) || []).length, 1, 'only command is bold');
+    assert.doesNotMatch(escape.confirmationTexts[0].text, /risk/i);
     assert.doesNotMatch(escape.confirmationTexts[0].text, /grant persists/i);
   }
   assert.equal(escape.request(), null);
@@ -249,7 +256,8 @@ for (const scope of ['once', 'exact', 'all']) {
 const changedScores = setup();
 await changedScores.tools.forward_host.execute('id', { ...params,
   risk_scores: { once: 3, exact: 5, all: 7, deny: 1 } }, null, null, changedScores.ctx);
-assert.match(changedScores.selections[0].title, /once 3 exact 5 all 7 deny 1/);
+assert.match(changedScores.selections[0].title, /Allow host command\?/);
+assert.doesNotMatch(changedScores.selections[0].title, /risk|score|once 3|exact 5|all 7|deny 1/i);
 for (const risk_scores of [undefined, null, {}, { ...params.risk_scores, once: -1 },
   { ...params.risk_scores, exact: 11 }, { ...params.risk_scores, all: NaN },
   { ...params.risk_scores, deny: Infinity }, { ...params.risk_scores, once: '2' }]) {
