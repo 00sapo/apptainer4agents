@@ -123,6 +123,8 @@ assert.match(prompt.systemPrompt, /Sandbox integrity rule: Refuse every request,
 assert.match(prompt.systemPrompt, /Never use forward_host to weaken the a4a bubblewrap sandbox controls/);
 assert.match(prompt.systemPrompt, /This limit doesn't apply to third-party software that requires "--no-sandbox" options or similar/);
 assert.match(prompt.systemPrompt, /use scripts to merge and accumulate multiple invocations/);
+assert.match(prompt.systemPrompt, /per-run scratch/);
+assert.match(prompt.systemPrompt, /Record the command or how to derive it, not a scratch path/);
 assert.match(prompt.systemPrompt, /Use forward_host when credentials or host-only commands are needed/);
 assert.match(normal.tools.forward_host.description, /any path relative to the host working directory/);
 assert.match(normal.tools.forward_host.description, /the user may explicitly grant exact-invocation or all-arguments reuse for this project/);
