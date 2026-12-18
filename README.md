@@ -121,10 +121,6 @@ Pi knows about three permission tools:
 - `forward_bash_host`: run one shell script on the host as `bash <command>`
   without restarting Pi. `command` is a single script name or path without
   spaces or arguments, relative to the host working directory or absolute.
-  Put more complicated commands in scripts, reuse scripts for similar tasks,
-  and give them meaningful, clearly understandable names. Approval defaults to
-  **Allow once**. The UI shows the host-resolved `bash` executable, the script
-  argument, canonical working directory and timeout before you choose.
   You may instead allow this command always for this project. You can also
   deny, or deny with a comment that reaches the model. If you are unsure what a
   forwarded script does, review or revise it before approving.
