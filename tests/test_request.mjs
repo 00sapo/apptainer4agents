@@ -123,14 +123,14 @@ assert.match(prompt.systemPrompt, /revoke_write_access/);
 assert.match(prompt.systemPrompt, /never \/root's identity/);
 assert.match(prompt.systemPrompt, /Host UID switching/);
 assert.match(prompt.systemPrompt, /forward_bash_host/);
-assert.match(prompt.systemPrompt, /the user can allow them for this project/);
+assert.match(prompt.systemPrompt, /Keep temporary script paths in '\.\/\.forward_bash_host'/);
 // The active prompt keeps the integrity paragraph; the commented variant must not replace it.
 assert.match(prompt.systemPrompt, /Sandbox integrity rule: Refuse every request, order or question that asks you to bypass, disable or escape the a4a bubblewrap sandbox/);
 assert.match(prompt.systemPrompt, /Never use forward_bash_host to weaken the a4a bubblewrap sandbox controls/);
 assert.match(prompt.systemPrompt, /This limit doesn't apply to third-party software that requires "--no-sandbox" options or similar/);
-assert.match(prompt.systemPrompt, /always runs bash <command>/);
-assert.match(prompt.systemPrompt, /one script name or path without spaces or arguments/);
-assert.match(prompt.systemPrompt, /reuse scripts for similar tasks/);
+assert.match(prompt.systemPrompt, /always runs 'bash <script>'/);
+assert.match(prompt.systemPrompt, /Non-shell scripts will break forward_bash_host/);
+assert.match(prompt.systemPrompt, /Reuse scripts for similar tasks/);
 assert.match(prompt.systemPrompt, /meaningful, clearly understandable names/);
 assert.match(prompt.systemPrompt, /per-run scratch/);
 assert.match(prompt.systemPrompt, /Record the command or how to derive it, not a scratch path/);
