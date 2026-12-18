@@ -118,15 +118,16 @@ Pi knows about three permission tools:
   through pi's TUI/RPC UI, then restarts pi as soon as that turn is saved.
 - `revoke_write_access`: removes the directory's grant and overlapping grants,
   then restarts pi. Previous writes are not undone.
-- `forward_host`: run a CLI directly on the host without restarting Pi. Approval
-  defaults to **Allow once**. `command` accepts absolute paths and any path
-  relative to the host working directory, including `../tools/helper` and
-  `.venv/bin/python`. A name without a slash searches the host `PATH` first,
-  then the working directory. Use `./name` to skip `PATH`. The UI shows the
-  host-resolved executable, exact argument array, canonical working directory
-  and timeout before you choose.
-  You may instead allow that exact invocation or any arguments for that
-  executable for this project. The broad choice needs a second confirmation.
+- `forward_bash_host`: run one shell script on the host as `bash <command>`
+  without restarting Pi. `command` is a single script name or path without
+  spaces or arguments, relative to the host working directory or absolute.
+  Put more complicated commands in scripts, reuse scripts for similar tasks,
+  and give them meaningful, clearly understandable names. Approval defaults to
+  **Allow once**. The UI shows the host-resolved `bash` executable, the script
+  argument, canonical working directory and timeout before you choose.
+  You may instead allow this command always for this project. You can also
+  deny, or deny with a comment that reaches the model. If you are unsure what a
+  forwarded script does, review or revise it before approving.
 
 Host commands run outside the sandbox and privacy masks, with your credentials
 and write access. Output enters model context.
@@ -202,7 +203,7 @@ to be verified. Existing old sessions are not migrated to the new host state.
 
 The extension reads and deletes a startup request key as a best-effort measure.
 This is cooperative approval, not isolation from hostile code in the Pi process.
-In particular, exact invocation approval does not freeze scripts or dependencies.
+In particular, allowing a command for this project does not freeze scripts or dependencies.
 
 After a write grant or a revocation, the wrapper stops pi as soon as that turn's
 messages are saved, without waiting for the model, restarts it with the new
