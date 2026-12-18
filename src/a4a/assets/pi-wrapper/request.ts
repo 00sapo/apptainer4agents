@@ -62,7 +62,7 @@ export default function (pi: any) {
     }, { triggerTurn: true, deliverAs: "followUp" });
   });
   pi.on("before_agent_start", async (event: any) => ({
-    systemPrompt: event.systemPrompt + "\n\n" + instructions,
+    systemPrompt: event.systemPrompt + "\n\n" + instructions + (keys.permissions ? "\n\n" + keys.permissions : ""),
   }));
   const publish = (ctx: any) => { if (pending === undefined) return; writeFileSync("/run/a4a-pi/request.tmp", JSON.stringify({ ...pending, key: keys.permission, session: ctx.sessionManager.getSessionFile() })); renameSync("/run/a4a-pi/request.tmp", "/run/a4a-pi/request.json"); pending = undefined; };
   // The supervisor restarts Pi as soon as the answer is persisted, so the answered request stays in the resumed conversation.

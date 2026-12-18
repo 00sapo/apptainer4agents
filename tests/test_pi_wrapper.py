@@ -355,6 +355,24 @@ class GuardTests(unittest.TestCase):
         kept = self.g.revoke(grants, Path('/home/agent/project'))
         self.assertEqual(kept, [Path('/workspace')])
 
+    def test_startup_permissions_text_lists_saved_grants(self):
+        import json
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            project = root / 'project'
+            project.mkdir()
+            grants = {'exact': [{'identity': ['/usr/bin/bash'], 'args': ['deploy.sh'], 'directory': '/work', 'timeout_seconds': 30}],
+                      'broad': [{'identity': ['/usr/bin/git']}]}
+            (project / 'host-grants.json').write_text(json.dumps(grants))
+            text = self.g.permissions_text([root / 'writable'], project)
+            self.assertIn('Writable real directories (no approval prompt): ' + str(root / 'writable'), text)
+            self.assertIn("Exact host command (same executable, arguments, directory and timeout): /usr/bin/bash ['deploy.sh'] in /work (timeout 30s)", text)
+            self.assertIn('Any-argument host command: /usr/bin/git', text)
+            (project / 'host-grants.json').write_text('{broken')
+            text = self.g.permissions_text([], project)
+            self.assertIn('No real directory is writable yet', text)
+            self.assertIn('No host command is approved yet', text)
+
     def test_reason_required(self):
         for reason in [None, '', '  \n', 42]:
             with self.assertRaises(ValueError):

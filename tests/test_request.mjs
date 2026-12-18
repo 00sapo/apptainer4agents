@@ -12,8 +12,10 @@ source = source.replace(/^import .*;\n/gm, '').replace('export default function'
   .replaceAll(': string', '').replaceAll(': Promise<any>', '');
 const Type = { Object: x => x, String: x => x, Array: x => x, Optional: x => x, Number: x => x };
 
-function setup({ notice, answer = true, scope = 'once', comment = 'Use another script', listen = true } = {}) {
-  const files = new Map([['/run/a4a-pi/startup-key.json', JSON.stringify({ permission: 'test-key', host: 'host-key' })]]);
+function setup({ notice, answer = true, scope = 'once', comment = 'Use another script', listen = true, permissions } = {}) {
+  const startup = { permission: 'test-key', host: 'host-key' };
+  if (permissions !== undefined) startup.permissions = permissions;
+  const files = new Map([['/run/a4a-pi/startup-key.json', JSON.stringify(startup)]]);
   const exact = new Set();
   const broad = new Set();
   const pending = new Map();
@@ -137,6 +139,13 @@ assert.match(normal.tools.forward_bash_host.description, /any path relative to t
 assert.match(normal.tools.forward_bash_host.description, /meaningful, clearly understandable names/);
 assert.match(normal.tools.forward_bash_host.description, /the user may allow this command always for this project, deny it, or deny it with a comment/);
 assert.equal(normal.files.has('/run/a4a-pi/startup-key.json'), false);
+assert.doesNotMatch(prompt.systemPrompt, /Saved permissions/);
+
+// Startup permissions saved by the supervisor reach the system prompt.
+const grantedState = setup({ permissions: 'Saved permissions:\nWritable real directories: /home/agent/project.' });
+const granted = await grantedState.handlers.before_agent_start({ systemPrompt: 'Original' });
+assert.match(granted.systemPrompt, /Original/);
+assert.match(granted.systemPrompt, /Saved permissions:\nWritable real directories: \/home\/agent\/project\./);
 
 // Empty, missing, and non-string reasons fail without a prompt or request.
 for (const reason of [undefined, null, '', '  \n\t', 42]) {

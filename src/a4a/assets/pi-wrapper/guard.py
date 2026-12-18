@@ -58,6 +58,28 @@ def validate(value, roots):
     return path
 
 
+def permissions_text(grants, project):
+    lines = [f"Writable real directories (no approval prompt): {', '.join(map(str, grants))}." if grants
+             else "No real directory is writable yet; request_write_access asks the user."]
+    try:
+        data = json.loads((project / 'host-grants.json').read_text())
+        data = data if isinstance(data, dict) else {}
+        records = list(data.get('exact', [])) + list(data.get('broad', []))
+    except (OSError, ValueError, TypeError):
+        records = []
+    for record in records:
+        try:
+            if 'args' in record:
+                lines.append(f"Exact host command (same executable, arguments, directory and timeout): {record['identity'][0]} {record['args']} in {record['directory']} (timeout {record['timeout_seconds']}s).")
+            else:
+                lines.append(f"Any-argument host command: {record['identity'][0]}.")
+        except (KeyError, IndexError, TypeError):
+            continue
+    if len(lines) == 1:
+        lines.append("No host command is approved yet; forward_bash_host asks the user.")
+    return 'Existing permissions from earlier user approvals:\n' + '\n'.join(lines)
+
+
 def reason_from(data):
     reason = data.get('reason')
     if not isinstance(reason, str) or not reason.strip():
@@ -404,7 +426,7 @@ def main(state=None):
         while True:
             permission_key = secrets.token_hex(32)
             startup = control / 'startup-key.json'
-            startup.write_text(json.dumps({'permission': permission_key, 'host': host_key}))
+            startup.write_text(json.dumps({'permission': permission_key, 'host': host_key, 'permissions': permissions_text(grants, project)}))
             startup.chmod(0o600)
             status, data = run_child(command(real, options, control, grants,
                                              blocked, editor_key),
