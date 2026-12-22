@@ -400,8 +400,9 @@ def main(state=None):
     try:
         blocked = privacy.denied_paths(home, json.loads(os.environ.get('A4A_DENIED_HOME_PATHS', '[]')))
         if os.environ.get('A4A_SECRET_SCAN', 'yes') != 'no':
-            print('Scanning matching config and credential files under 500 KB (six directory levels)...', file=sys.stderr)
-            blocked |= privacy.scan_home(home)
+            depth = int(os.environ.get('A4A_SECRET_SCAN_DEPTH', privacy.DEFAULT_SCAN_DEPTH))
+            print(f'Scanning matching config and credential files under 500 KB (depth {depth})...', file=sys.stderr)
+            blocked |= privacy.scan_home(home, depth)
     except (ValueError, OSError) as exc:
         sys.exit(f'pi: privacy setup failed: {exc}')
     print(f'Privacy: {len(blocked)} paths hidden.', file=sys.stderr)

@@ -141,7 +141,8 @@ and write access. Output enters model context.
 | `--version` | Print the installed a4a version. |
 
 Some config values live in `config.toml` as `root`, `writable`, `gpu`, `gui`,
-`state`, and `extra` (extra Apptainer arguments). Command-line flags win.
+`state`, `extra` (extra Apptainer arguments), `denied_home_paths`, `secret_scan`,
+and `secret_scan_depth`. Command-line flags win.
 
 To discard container system changes, stop all container processes first:
 
@@ -159,11 +160,12 @@ paths in `config.toml`; your entries extend the built-in list:
 ```toml
 denied_home_paths = ["private", ".config/my-service/token"]
 secret_scan = true
+secret_scan_depth = 12
 ```
 
 Before Pi starts, we use Gitleaks to search for potentially sensible files in your home. You can
 skip that step with `--no-scan`, which will cause the tool to rely only on a list  of known sensible
-directories.
+directories. `secret_scan_depth` sets the fd search depth (default 12; files count as one level).
 
 ## Internals
 

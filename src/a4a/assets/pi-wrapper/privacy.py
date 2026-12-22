@@ -25,6 +25,7 @@ DENIED_HOME_PATHS: tuple[str, ...] = (
     '.cache/huggingface/stored_tokens',
 )
 MAX_BYTES = 500_000
+DEFAULT_SCAN_DEPTH = 12
 # Match basenames, not directory names. Case-insensitive to include TOKEN, etc.
 SCAN_PATTERN = (
     r'(^|[._-])(credentials?|secrets?|tokens?|passwords?)([._-]|$)'
@@ -47,12 +48,14 @@ def denied_paths(home, additions):
     return paths
 
 
-def scan_candidates(home):
+def scan_candidates(home, depth=DEFAULT_SCAN_DEPTH):
     """Let fd traverse metadata; never walk or read unrelated files in Python."""
-    # fd counts files as a level: depth 7 includes files six directories below home.
+    if isinstance(depth, bool) or not isinstance(depth, int) or depth < 1:
+        raise ValueError('secret_scan_depth must be a positive integer')
+    # fd counts files as a level: depth 12 includes files eleven directories below home.
     result = subprocess.run(
         ['fdfind', '--unrestricted', '--ignore-case', '--type', 'f',
-         '--max-depth', '7', '--one-file-system', '--size', '-499999b',
+         '--max-depth', str(depth), '--one-file-system', '--size', '-499999b',
          '--absolute-path', '--print0', '--color', 'never', SCAN_PATTERN, str(home)],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if result.returncode:
@@ -60,7 +63,7 @@ def scan_candidates(home):
     return [Path(os.fsdecode(path)) for path in result.stdout.split(b'\0') if path]
 
 
-def scan_home(home):
+def scan_home(home, depth=DEFAULT_SCAN_DEPTH):
     """One scan of fd-selected files; discard temporary copies and report."""
     with tempfile.TemporaryDirectory(prefix='a4a-secret-scan-') as tmp:
         root = Path(tmp)
@@ -69,7 +72,7 @@ def scan_home(home):
         source.mkdir()
         selected = {}
         skipped = 0
-        for path in scan_candidates(home):
+        for path in scan_candidates(home, depth):
             if not path.is_relative_to(home) or '..' in path.parts:
                 raise ValueError('Invalid fd candidate path')
             try:

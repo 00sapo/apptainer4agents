@@ -104,7 +104,11 @@ class PrivacyTests(unittest.TestCase):
         args = run.call_args.args[0]
         for flag in ('--unrestricted', '--ignore-case', '--one-file-system', '--print0'):
             self.assertIn(flag, args)
-        self.assertEqual(args[args.index('--max-depth') + 1], '7')
+        self.assertEqual(args[args.index('--max-depth') + 1], '12')
+        with patch.object(privacy.subprocess, 'run', return_value=result) as run:
+            privacy.scan_candidates(Path('/home/user'), depth=3)
+        args = run.call_args.args[0]
+        self.assertEqual(args[args.index('--max-depth') + 1], '3')
         self.assertEqual(args[args.index('--size') + 1], '-499999b')
 
     def test_fd_selects_patterns_depth_and_size(self):
@@ -128,14 +132,16 @@ class PrivacyTests(unittest.TestCase):
             (home / 'large.key').write_bytes(b'x' * 500_000)
             (home / 'linked.env').symlink_to(home / '.env')
             directory = home
-            for depth in range(1, 8):
+            for depth in range(1, 13):
                 directory /= str(depth)
                 directory.mkdir()
             (home / '1/2/3/4/5/6/credentials.json').write_text('test')
+            (home / '1/2/3/4/5/6/7/8/9/10/11/credentials.json').write_text('test')
             (directory / 'credentials.json').write_text('test')
             self.assertEqual(set(privacy.scan_candidates(home)),
                              {home / n for n in names} |
-                             {home / '1/2/3/4/5/6/credentials.json'})
+                             {home / '1/2/3/4/5/6/credentials.json',
+                              home / '1/2/3/4/5/6/7/8/9/10/11/credentials.json'})
 
     def test_no_candidates_skips_gitleaks(self):
         with tempfile.TemporaryDirectory() as d:

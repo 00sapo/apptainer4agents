@@ -23,6 +23,8 @@ gui = "auto"
 denied_home_paths = []
 # Use Gitleaks; hide findings in files smaller than 500,000 bytes before Pi starts.
 secret_scan = true
+# fd search depth for the Gitleaks scan; files count as one level.
+secret_scan_depth = 12
 
 # Extra Apptainer arguments, placed before the image.
 extra = []

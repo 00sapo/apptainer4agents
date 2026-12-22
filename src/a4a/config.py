@@ -8,14 +8,16 @@ from .errors import Failure
 GPUS = ('none', 'nvidia', 'amd')
 GUIS = ('auto', 'none', 'x11', 'wayland', 'both')
 DEFAULT_STATE = '~/.local/share/apptainer4agents'
-KEYS = {'root', 'writable', 'gpu', 'gui', 'state', 'extra', 'denied_home_paths', 'secret_scan'}
+KEYS = {'root', 'writable', 'gpu', 'gui', 'state', 'extra', 'denied_home_paths',
+        'secret_scan', 'secret_scan_depth'}
 
 
 class Settings:
     """Validated settings, ready to pass to the Bash launcher."""
 
     def __init__(self, root=True, writable=True, gpu='nvidia', gui='auto',
-                 state=DEFAULT_STATE, extra=(), denied_home_paths=(), secret_scan=True):
+                 state=DEFAULT_STATE, extra=(), denied_home_paths=(), secret_scan=True,
+                 secret_scan_depth=12):
         self.root = root
         self.writable = writable
         self.gpu = gpu
@@ -24,6 +26,7 @@ class Settings:
         self.extra = list(extra)
         self.denied_home_paths = list(denied_home_paths)
         self.secret_scan = secret_scan
+        self.secret_scan_depth = secret_scan_depth
 
     @property
     def state_dir(self):
@@ -60,6 +63,9 @@ def build(data):
     denied = data.get('denied_home_paths', [])
     if not isinstance(denied, list) or not all(isinstance(p, str) and p.strip() and not Path(p).is_absolute() and '..' not in Path(p).parts and Path(p).parts for p in denied):
         raise Failure('config.toml: denied_home_paths must be home-relative paths without ..')
+    depth = data.get('secret_scan_depth', 12)
+    if isinstance(depth, bool) or not isinstance(depth, int) or depth < 1:
+        raise Failure('config.toml: secret_scan_depth must be a positive integer')
     return Settings(
         root=_boolean(data, 'root', True),
         writable=_boolean(data, 'writable', True),
@@ -69,6 +75,7 @@ def build(data):
         extra=extra,
         denied_home_paths=denied,
         secret_scan=_boolean(data, 'secret_scan', True),
+        secret_scan_depth=depth,
     )
 
 

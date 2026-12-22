@@ -112,7 +112,10 @@ class CLIArgs(unittest.TestCase):
     def test_privacy_config_is_forwarded(self):
         args = self.argv('run', settings='denied_home_paths = ["private", ".config/secrets"]\nsecret_scan = false\n')
         self.assertIn('A4A_SECRET_SCAN=no', args)
+        self.assertIn('A4A_SECRET_SCAN_DEPTH=12', args)
         self.assertIn('A4A_DENIED_HOME_PATHS=["private", ".config/secrets"]', args)
+        args = self.argv('run', settings='secret_scan_depth = 3\n')
+        self.assertIn('A4A_SECRET_SCAN_DEPTH=3', args)
 
     def test_editor_and_visual_forwarded(self):
         args = self.argv('run', env={'EDITOR': '/usr/bin/nvim', 'VISUAL': 'nvim'})
