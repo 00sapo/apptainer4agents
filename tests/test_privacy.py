@@ -175,12 +175,26 @@ class PrivacyTests(unittest.TestCase):
         with patch.object(privacy.subprocess, 'run', return_value=type('Result', (), {'returncode': 1})()):
             with self.assertRaises(ValueError):
                 privacy.redact_output(b'output', b'')
+        with patch.object(privacy.subprocess, 'run', side_effect=OSError('missing')), \
+                patch.dict(privacy.os.environ, {}, clear=True):
+            with self.assertRaisesRegex(ValueError, 'Gitleaks output scan failed; host output hidden'):
+                privacy.redact_output(b'output', b'')
         def run(args, **kwargs):
             Path(args[-1]).write_text(json.dumps([{'File': 'stdout', 'Secret': 'missing'}]))
             return type('Result', (), {'returncode': 0})()
         with patch.object(privacy.subprocess, 'run', side_effect=run):
             with self.assertRaises(ValueError):
                 privacy.redact_output(b'output', b'')
+
+    def test_configured_gitleaks_binary_is_used(self):
+        def run(args, **kwargs):
+            self.assertEqual(args[0], '/state/rootfs/usr/bin/gitleaks')
+            Path(args[-1]).write_text('[]')
+            return type('Result', (), {'returncode': 0})()
+        with patch.dict(privacy.os.environ, {'A4A_GITLEAKS': '/state/rootfs/usr/bin/gitleaks'}), \
+                patch.object(privacy.subprocess, 'run', side_effect=run) as subprocess_run:
+            self.assertEqual(privacy.redact_output(b'output', b''), (b'output', b''))
+            subprocess_run.assert_called_once()
 
     def test_real_gitleaks_on_synthetic_secret(self):
         import shutil

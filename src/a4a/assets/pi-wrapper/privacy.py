@@ -143,11 +143,14 @@ def _gitleaks(source, report, root, flags, error):
     env = {k: v for k, v in os.environ.items() if not k.startswith('GITLEAKS_')}
     config = root / 'rules.toml'
     config.write_text('[extend]\nuseDefault = true\n')
-    result = subprocess.run(['gitleaks', 'detect', '--no-git', '--source', str(source), *flags,
-                             '--config', str(config), '--no-banner', '--exit-code', '0',
-                             '--report-format', 'json', '--report-path', str(report)],
-                            cwd=root, env=env,
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        result = subprocess.run([os.environ.get('A4A_GITLEAKS', 'gitleaks'), 'detect', '--no-git', '--source', str(source), *flags,
+                                 '--config', str(config), '--no-banner', '--exit-code', '0',
+                                 '--report-format', 'json', '--report-path', str(report)],
+                                cwd=root, env=env,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as exc:
+        raise ValueError(error) from exc
     if result.returncode != 0 or not report.exists():
         raise ValueError(error)
 
