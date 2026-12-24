@@ -94,7 +94,10 @@ pipx install apptainer4agents
 
 Install herdr and Ovis **on the host**, using their own installation guides.
 Keep their pi integrations in your usual `~/.pi/agent` configuration; the wrapper
-reuses installed extensions read-only. It does not install or configure Ovis.
+reuses installed extensions read-only. Set `billion_context = true` in
+`config.toml` to let the billion-context extension write its configuration,
+cache, state and data directories inside the sandbox. It does not install or
+configure Ovis.
 
 The first
 `a4a` run creates `~/.config/apptainer4agents/config.toml` (or under
@@ -142,7 +145,7 @@ and write access. Output enters model context.
 
 Some config values live in `config.toml` as `root`, `writable`, `gpu`, `gui`,
 `state`, `extra` (extra Apptainer arguments), `denied_home_paths`, `secret_scan`,
-and `secret_scan_depth`. Command-line flags win.
+`secret_scan_depth`, and `billion_context`. Command-line flags win.
 
 To discard container system changes, stop all container processes first:
 
