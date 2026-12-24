@@ -350,6 +350,24 @@ class GuardTests(unittest.TestCase):
         i = args.index('/home/agent/project')
         self.assertEqual(args[i-1:i+2], ['--bind', '/home/agent/project', '/home/agent/project'])
 
+    def test_billion_context_directories_writable(self):
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d) / 'home'
+            dirs = self.g.billion_context_dirs(home)
+            expected = {home / '.config/billion-context', home / '.cache/billion-context',
+                        home / '.local/state/billion-context',
+                        home / '.local/share/billion-context'}
+            self.assertEqual({p.resolve() for p in dirs}, expected)
+            for path in expected:
+                self.assertTrue(path.is_dir())
+            args = self.g.command('/real/pi', [], Path('/tmp/control'), [], extension_dirs=dirs)
+            triples = [args[i:i+3] for i in range(len(args)-2)]
+            home_ro = triples.index(['--ro-bind', str(Path.cwd()), str(Path.cwd())])
+            for path in expected:
+                bind = ['--bind', str(path.resolve()), str(path.resolve())]
+                self.assertIn(bind, triples)
+                self.assertGreater(triples.index(bind), home_ro)
+
     def test_revoke_parent_and_child_grants(self):
         grants = [Path('/home/agent'), Path('/home/agent/project'), Path('/workspace')]
         kept = self.g.revoke(grants, Path('/home/agent/project'))

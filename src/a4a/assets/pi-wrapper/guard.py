@@ -113,6 +113,15 @@ def seed_agent(source, target):
             dest.chmod(0o600)
 
 
+def billion_context_dirs(home):
+    """Create and return the directories billion-context writes."""
+    paths = [home / '.config/billion-context', home / '.cache/billion-context',
+             home / '.local/state/billion-context', home / '.local/share/billion-context']
+    for path in paths:
+        path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return paths
+
+
 def prune_dead_runs(runs):
     """Delete scratch of dead supervisors so old /tmp paths do not survive."""
     for item in list(runs.iterdir()):
@@ -212,7 +221,7 @@ def gpu_device_args(dev=Path('/dev')):
     return args
 
 
-def command(real, options, control, grants, blocked=(), editor_key=''):
+def command(real, options, control, grants, blocked=(), editor_key='', extension_dirs=()):
     args = ['bwrap', '--die-with-parent', '--new-session', '--unshare-user',
             '--unshare-pid', '--unshare-ipc', '--unshare-uts', '--cap-drop', 'ALL',
             '--bind', '/', '/', '--proc', '/proc', '--dev', '/dev',
@@ -240,7 +249,7 @@ def command(real, options, control, grants, blocked=(), editor_key=''):
     args += ['--ro-bind', str(home), '/home/agent', '--ro-bind', str(home), str(home),
              '--ro-bind', str(Path.cwd()), str(Path.cwd()),
              '--ro-bind', str(Path.cwd()), '/workspace']
-    for path in grants:
+    for path in (*grants, *extension_dirs):
         args += ['--bind', str(path), str(path)]
     # Hide the host runtime (especially writable rootfs) through every alias,
     # even after a grant to HOME. Restore only this run and shared transcripts.
@@ -397,6 +406,9 @@ def main(state=None):
     link_sessions(project, control)
     prompt_scratch(control)
     store = Path(os.path.realpath(project / 'sessions'))
+    extension_dirs = ()
+    if os.environ.get('A4A_BILLION_CONTEXT') == 'yes':
+        extension_dirs = billion_context_dirs(home)
     try:
         blocked = privacy.denied_paths(home, json.loads(os.environ.get('A4A_DENIED_HOME_PATHS', '[]')))
         if os.environ.get('A4A_SECRET_SCAN', 'yes') != 'no':
@@ -430,7 +442,7 @@ def main(state=None):
             startup.write_text(json.dumps({'permission': permission_key, 'host': host_key, 'permissions': permissions_text(grants, project)}))
             startup.chmod(0o600)
             status, data = run_child(command(real, options, control, grants,
-                                             blocked, editor_key),
+                                             blocked, editor_key, extension_dirs),
                                      control / 'request.json', permission_key)
             startup.unlink(missing_ok=True)
             if data is None:
