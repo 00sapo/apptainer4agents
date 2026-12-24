@@ -6,6 +6,7 @@ import socket
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 WRAPPER = Path(__file__).resolve().parents[1] / 'src/a4a/assets/pi-wrapper'
 sys.path.insert(0, str(WRAPPER))
@@ -18,6 +19,9 @@ class HostEscape(unittest.TestCase):
     def setUp(self):
         self.key = 'test-key'
         self.broker = host.Broker(self.key)
+        patcher = patch.object(host.privacy, 'redact_output', side_effect=lambda out, err: (out, err))
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def request(self, **overrides):
         data = dict(action='run', command='printf', args=['%s', '$(not a shell); hello'],
