@@ -34,7 +34,7 @@ is proof of concepts that can be easily forked and be adapted to your tool stack
 ## Wanted PRs
 
 - Network sandbox
-- Other agents (codex, claude, omp, opencde, dsh, etc.)
+- Other agents (codex, claude, omp, opencode, dsh, etc.)
 - Testing and integration of more herdr guis
 
 ## FAQ
