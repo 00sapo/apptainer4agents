@@ -150,6 +150,38 @@ class PrivacyTests(unittest.TestCase):
                 self.assertEqual(privacy.scan_home(Path(d)), set())
                 run.assert_not_called()
 
+    def test_redact_output_replaces_reported_secrets_without_touching_other_bytes(self):
+        secret = b'sk_live_testsecret'
+        def run(args, **kwargs):
+            source = Path(args[args.index('--source') + 1])
+            self.assertEqual(sorted(p.name for p in source.iterdir()), ['stderr', 'stdout'])
+            self.assertNotIn('--redact', args)
+            self.assertNotIn('--max-target-megabytes', args)
+            Path(args[-1]).write_text(json.dumps([
+                {'File': str(source / 'stdout'), 'Secret': secret.decode()},
+                {'File': 'stderr', 'Secret': secret.decode()},
+            ]))
+            return type('Result', (), {'returncode': 0})()
+        with patch.object(privacy.subprocess, 'run', side_effect=run):
+            self.assertEqual(privacy.redact_output(b'hello ' + secret + b' world', b'err ' + secret),
+                             (b'hello [REDACTED] world', b'err [REDACTED]'))
+
+    def test_redact_output_empty_streams_skip_gitleaks(self):
+        with patch.object(privacy.subprocess, 'run') as run:
+            self.assertEqual(privacy.redact_output(b'', b''), (b'', b''))
+            run.assert_not_called()
+
+    def test_redact_output_fails_closed(self):
+        with patch.object(privacy.subprocess, 'run', return_value=type('Result', (), {'returncode': 1})()):
+            with self.assertRaises(ValueError):
+                privacy.redact_output(b'output', b'')
+        def run(args, **kwargs):
+            Path(args[-1]).write_text(json.dumps([{'File': 'stdout', 'Secret': 'missing'}]))
+            return type('Result', (), {'returncode': 0})()
+        with patch.object(privacy.subprocess, 'run', side_effect=run):
+            with self.assertRaises(ValueError):
+                privacy.redact_output(b'output', b'')
+
     def test_real_gitleaks_on_synthetic_secret(self):
         import shutil
         if not shutil.which('gitleaks'):
@@ -158,3 +190,13 @@ class PrivacyTests(unittest.TestCase):
             home = Path(d)
             (home / '.env.test').write_text('STRIPE_API_KEY=sk_live_' + 'aB3dE6fG9hJ2kL5mN8pQ1rS4' + '\n')
             self.assertEqual(privacy.scan_home(home), {home / '.env.test'})
+
+    def test_real_gitleaks_redacts_synthetic_host_output(self):
+        import shutil
+        if not shutil.which('gitleaks'):
+            self.skipTest('Gitleaks not installed')
+        secret = b'sk_live_' + b'aB3dE6fG9hJ2kL5mN8pQ1rS4'
+        stdout, stderr = privacy.redact_output(b'before ' + secret + b' after\n',
+                                                b'error: ' + secret + b'\n')
+        self.assertEqual(stdout, b'before [REDACTED] after\n')
+        self.assertEqual(stderr, b'error: [REDACTED]\n')

@@ -21,7 +21,8 @@ gui = "auto"
 
 # Extend the built-in sensitive home path blocklist (home-relative paths).
 denied_home_paths = []
-# Use Gitleaks; hide findings in files smaller than 500,000 bytes before Pi starts.
+# Use Gitleaks: hide findings in files smaller than 500,000 bytes before Pi starts
+# and redact secrets in host command stdout/stderr.
 secret_scan = true
 # fd search depth for the Gitleaks scan; files count as one level.
 secret_scan_depth = 12

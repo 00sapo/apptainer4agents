@@ -129,7 +129,8 @@ Pi knows about three permission tools:
   forwarded script does, review or revise it before approving.
 
 Host commands run outside the sandbox and privacy masks, with your credentials
-and write access. Output enters model context.
+and write access. Output enters model context after Gitleaks scans it and
+replaces matched secrets with `[REDACTED]`; a failed scan hides the output.
 
 | Option | Effect |
 | --- | --- |
@@ -139,7 +140,7 @@ and write access. Output enters model context.
 | `--gpu none\|nvidia\|amd` | Override the GPU choice saved at build time. |
 | `--gui auto\|none\|x11\|wayland\|both` | Choose display sharing. `auto` shares what the shell can reach; `both` shares X11 and Wayland, skipping whichever is missing. `x11` and `wayland` are strict and stop when their display is absent. |
 | `--read-only` / `--writable` | Container system mode; writable by default. |
-| `--no-scan` | Skip secret scanning for this launch; keep the static blocklist. |
+| `--no-scan` | Skip Gitleaks scanning for this launch (home files and host output); keep the static blocklist. |
 | `--help` | Command help. |
 | `--version` | Print the installed a4a version. |
 
@@ -166,9 +167,10 @@ secret_scan = true
 secret_scan_depth = 12
 ```
 
-Before Pi starts, we use Gitleaks to search for potentially sensible files in your home. You can
-skip that step with `--no-scan`, which will cause the tool to rely only on a list  of known sensible
-directories. `secret_scan_depth` sets the fd search depth (default 12; files count as one level).
+Before Pi starts, we use Gitleaks to search for potentially sensitive files in your home, and
+every `forward_bash_host` command's stdout/stderr is scanned and redacted. You can skip both with
+`--no-scan`, which makes the tool rely only on the list of known sensitive directories.
+`secret_scan_depth` sets the fd search depth (default 12; files count as one level).
 
 ## Internals
 

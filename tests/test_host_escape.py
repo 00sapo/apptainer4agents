@@ -182,12 +182,29 @@ class HostEscape(unittest.TestCase):
 
     def test_streams_exit_and_timeout(self):
         from unittest.mock import patch
-        with patch.object(host.subprocess, 'run', return_value=host.subprocess.CompletedProcess([], 3, b'out', b'err')) as run:
+        with patch.object(host.subprocess, 'run', return_value=host.subprocess.CompletedProcess([], 3, b'out', b'err')) as run, \
+                patch.object(host.privacy, 'redact_output', side_effect=lambda out, err: (out, err)) as redact:
             result = self.run_prepared(self.prepare(), 'once')
             self.assertEqual(result, {'stdout': 'out', 'stderr': 'err', 'exit_code': 3})
             self.assertEqual(run.call_args.kwargs['timeout'], 60)
+            redact.assert_called_once_with(b'out', b'err')
         with patch.object(host.subprocess, 'run', side_effect=host.subprocess.TimeoutExpired('printf', 1)):
             self.assertIn('timed out', self.run_prepared(self.prepare(timeout_seconds=1), 'once')['error'])
+
+    def test_host_output_scan_redacts_secrets_and_fails_closed(self):
+        from unittest.mock import patch
+        secret = 'sk_live_' + 'aB3dE6fG9hJ2kL5mN8pQ1rS4'
+        with patch.object(host.privacy, 'redact_output', return_value=(b'[REDACTED]', b'')):
+            result = self.run_prepared(self.prepare(), 'once')
+        self.assertEqual(result['stdout'], '[REDACTED]')
+        with patch.object(host.privacy, 'redact_output', side_effect=ValueError('scan failed')):
+            with self.assertRaises(ValueError):
+                self.run_prepared(self.prepare(), 'once')
+        with patch.dict(host.os.environ, {'A4A_SECRET_SCAN': 'no'}), \
+                patch.object(host.privacy, 'redact_output') as redact:
+            result = self.run_prepared(self.prepare(command='printf', args=['%s', secret]), 'once')
+            redact.assert_not_called()
+        self.assertEqual(result['stdout'], secret)
 
     def test_real_host_wrapper_bootstrap_and_cleanup(self):
         import subprocess

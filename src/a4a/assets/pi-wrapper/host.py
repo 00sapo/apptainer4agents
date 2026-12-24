@@ -16,6 +16,8 @@ import termios
 import threading
 import time
 
+import privacy
+
 # The only file the sandbox may ask the host editor to open, and its size cap.
 PROMPT_NAME = 'prompt.md'
 PROMPT_LIMIT = 1 << 20
@@ -125,8 +127,11 @@ class Broker:
             result = subprocess.run([invocation['executable'], *invocation['args']],
                                     cwd=invocation['directory'], stdin=subprocess.DEVNULL,
                                     capture_output=True, timeout=timeout)
-            return {'stdout': result.stdout.decode(errors='replace'),
-                    'stderr': result.stderr.decode(errors='replace'),
+            stdout, stderr = result.stdout, result.stderr
+            if os.environ.get('A4A_SECRET_SCAN', 'yes') != 'no':
+                stdout, stderr = privacy.redact_output(stdout, stderr)
+            return {'stdout': stdout.decode(errors='replace'),
+                    'stderr': stderr.decode(errors='replace'),
                     'exit_code': result.returncode}
         except subprocess.TimeoutExpired:
             return {'error': f'Host command timed out after {timeout} seconds'}

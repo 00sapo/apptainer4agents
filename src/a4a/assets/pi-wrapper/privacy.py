@@ -96,25 +96,68 @@ def scan_home(home, depth=DEFAULT_SCAN_DEPTH):
                   file=sys.stderr)
         if not selected:
             return set()
-        # Built-in rules only; don't load .gitleaks.toml or .gitleaksignore from home.
-        env = {k: v for k, v in os.environ.items() if not k.startswith('GITLEAKS_')}
-        config = root / 'rules.toml'
-        config.write_text('[extend]\nuseDefault = true\n')
-        result = subprocess.run(['gitleaks', 'detect', '--no-git', '--source', str(source), '--max-target-megabytes', '1', '--config', str(config),
-                                 '--no-banner',
-                                 '--redact', '--exit-code', '0', '--report-format', 'json',
-                                 '--report-path', str(report)], cwd=root, env=env,
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        if result.returncode != 0 or not report.exists():
-            raise ValueError('Gitleaks scan failed; Pi was not started (secret_scan = false opts out)')
+        _gitleaks(source, report, root,
+                  ('--max-target-megabytes', '1', '--redact'),
+                  'Gitleaks scan failed; Pi was not started (secret_scan = false opts out)')
         found = set()
         for finding in json.loads(report.read_text()):
-            path = Path(finding['File'])
-            path = path if path.is_absolute() else source / path
-            if path not in selected or '..' in path.parts:
-                raise ValueError('Invalid Gitleaks report path')
-            found.add(selected[path])
+            found.add(selected[_finding_path(finding, source, selected)])
         return found
+
+
+def redact_output(stdout, stderr):
+    """Redact secrets Gitleaks finds in host command stdout/stderr."""
+    streams = (stdout, stderr)
+    if not any(streams):
+        return streams
+    with tempfile.TemporaryDirectory(prefix='a4a-output-scan-') as tmp:
+        root = Path(tmp)
+        report = root / 'report.json'
+        source = root / 'output'
+        source.mkdir()
+        selected = {source / 'stdout': 0, source / 'stderr': 1}
+        for path, index in selected.items():
+            path.write_bytes(streams[index])
+        _gitleaks(source, report, root, (),
+                  'Gitleaks output scan failed; host output hidden')
+        secrets = {}
+        for finding in json.loads(report.read_text()):
+            path = _finding_path(finding, source, selected)
+            secret = finding.get('Secret')
+            if not isinstance(secret, str) or not secret:
+                raise ValueError('Gitleaks output scan reported no secret; host output hidden')
+            secrets.setdefault(selected[path], set()).add(secret.encode())
+        redacted = list(streams)
+        for index, values in secrets.items():
+            data = streams[index]
+            for secret in sorted(values, key=len, reverse=True):
+                if secret not in streams[index]:
+                    raise ValueError('Gitleaks output scan secret not found; host output hidden')
+                data = data.replace(secret, b'[REDACTED]')
+            redacted[index] = data
+        return tuple(redacted)
+
+
+def _gitleaks(source, report, root, flags, error):
+    # Built-in rules only; don't load .gitleaks.toml or .gitleaksignore from home.
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GITLEAKS_')}
+    config = root / 'rules.toml'
+    config.write_text('[extend]\nuseDefault = true\n')
+    result = subprocess.run(['gitleaks', 'detect', '--no-git', '--source', str(source), *flags,
+                             '--config', str(config), '--no-banner', '--exit-code', '0',
+                             '--report-format', 'json', '--report-path', str(report)],
+                            cwd=root, env=env,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if result.returncode != 0 or not report.exists():
+        raise ValueError(error)
+
+
+def _finding_path(finding, source, selected):
+    path = Path(finding['File'])
+    path = path if path.is_absolute() else source / path
+    if path not in selected or '..' in path.parts:
+        raise ValueError('Invalid Gitleaks report path')
+    return path
 
 
 def aliases(path, home, cwd):
