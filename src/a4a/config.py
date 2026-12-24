@@ -9,7 +9,7 @@ GPUS = ('none', 'nvidia', 'amd')
 GUIS = ('auto', 'none', 'x11', 'wayland', 'both')
 DEFAULT_STATE = '~/.local/share/apptainer4agents'
 KEYS = {'root', 'writable', 'gpu', 'gui', 'state', 'extra', 'denied_home_paths',
-        'secret_scan', 'secret_scan_depth'}
+        'secret_scan', 'secret_scan_depth', 'billion_context'}
 
 
 class Settings:
@@ -17,7 +17,7 @@ class Settings:
 
     def __init__(self, root=True, writable=True, gpu='nvidia', gui='auto',
                  state=DEFAULT_STATE, extra=(), denied_home_paths=(), secret_scan=True,
-                 secret_scan_depth=12):
+                 secret_scan_depth=12, billion_context=False):
         self.root = root
         self.writable = writable
         self.gpu = gpu
@@ -27,6 +27,7 @@ class Settings:
         self.denied_home_paths = list(denied_home_paths)
         self.secret_scan = secret_scan
         self.secret_scan_depth = secret_scan_depth
+        self.billion_context = billion_context
 
     @property
     def state_dir(self):
@@ -76,6 +77,7 @@ def build(data):
         denied_home_paths=denied,
         secret_scan=_boolean(data, 'secret_scan', True),
         secret_scan_depth=depth,
+        billion_context=_boolean(data, 'billion_context', False),
     )
 
 

@@ -26,6 +26,9 @@ secret_scan = true
 # fd search depth for the Gitleaks scan; files count as one level.
 secret_scan_depth = 12
 
+# Let the billion-context Pi extension write its config, cache, state and data dirs.
+billion_context = false
+
 # Extra Apptainer arguments, placed before the image.
 extra = []
 # extra = ["--bind", "/data:/data"]

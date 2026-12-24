@@ -37,6 +37,7 @@ def environment(settings):
         'A4A_DENIED_HOME_PATHS': json.dumps(settings.denied_home_paths),
         'A4A_SECRET_SCAN': 'yes' if settings.secret_scan else 'no',
         'A4A_SECRET_SCAN_DEPTH': str(settings.secret_scan_depth),
+        'A4A_BILLION_CONTEXT': 'yes' if settings.billion_context else 'no',
     }
 
 

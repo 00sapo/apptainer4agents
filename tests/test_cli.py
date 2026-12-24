@@ -117,6 +117,12 @@ class CLIArgs(unittest.TestCase):
         args = self.argv('run', settings='secret_scan_depth = 3\n')
         self.assertIn('A4A_SECRET_SCAN_DEPTH=3', args)
 
+    def test_billion_context_config_is_forwarded(self):
+        args = self.argv('run')
+        self.assertIn('A4A_BILLION_CONTEXT=no', args)
+        args = self.argv('run', settings='billion_context = true\n')
+        self.assertIn('A4A_BILLION_CONTEXT=yes', args)
+
     def test_editor_and_visual_forwarded(self):
         args = self.argv('run', env={'EDITOR': '/usr/bin/nvim', 'VISUAL': 'nvim'})
         self.assertIn('VISUAL=/usr/bin/python3 /opt/a4a/pi-wrapper/host_editor.py', args)

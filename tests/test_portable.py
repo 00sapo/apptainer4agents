@@ -54,7 +54,7 @@ class Settings(unittest.TestCase):
         for data in ({'nonsense': 1}, {'gpu': 'bad'}, {'gui': 2}, {'root': 'yes'},
                      {'extra': 'x'}, {'extra': [1]}, {'state': ''}, {'state': 3},
                      {'secret_scan_depth': 0}, {'secret_scan_depth': True},
-                     {'secret_scan_depth': '12'}):
+                     {'secret_scan_depth': '12'}, {'billion_context': 'yes'}):
             with self.assertRaises(Failure, msg=data):
                 config.build(data)
 
@@ -78,7 +78,8 @@ class Settings(unittest.TestCase):
         shipped = config.load(ROOT / 'src/a4a/assets/config.toml')
         defaults = config.Settings()
         for name in ('root', 'writable', 'gpu', 'gui', 'extra',
-                     'denied_home_paths', 'secret_scan', 'secret_scan_depth'):
+                     'denied_home_paths', 'secret_scan', 'secret_scan_depth',
+                     'billion_context'):
             self.assertEqual(getattr(shipped, name), getattr(defaults, name), name)
         self.assertEqual(shipped.state_dir, defaults.state_dir)
 
